@@ -75,7 +75,7 @@ See [the build guide](BUILD.md) for the pinned compiler, source dependencies, ap
 
 **Network limits:** WPA2-PSK, DHCP and a same-subnet IPv4 Gateway on an isolated, trusted LAN. The signed challenge authenticates the client. It does not encrypt the plain WebSocket or establish server identity. Keep bearer tokens, device keys, radio credentials, raw flash and logs private. Never expose this build directly to the internet.
 
-The device saved and read back a session. A physical power-loss reconnect and controlled Wi-Fi outage remain unverified. The operator tooling for the original setup was tied to one bench and is intentionally excluded.
+A [separate physical reconnect](blood-node/docs/runtime-boundary.md#keep-the-evidence-separate) verified the saved session after a power cycle: **11/11 post-boot calls**, not part of the 25-call run. A controlled Wi-Fi outage remains unverified. The operator tooling for the original setup was tied to one bench and is intentionally excluded.
 
 ## Credit and licence
 

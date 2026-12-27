@@ -1,0 +1,30 @@
+namespace eyes.tests
+
+// Characterizations of native10, not the behavior required of a fix.
+test "native10 failed final clear reports zero without retry" {
+    let p = eyes.Player.new()
+    assert p.custom("00600000006000c8",1,0)
+    assert p.tick(0)==1 && p.left==0x006000 && p.right==0x000060
+    p.ack(1,true)
+    let due = p.due
+    assert p.tick(due)==2
+    p.ack(2,false)
+    assert p.faults==1 && p.frames==1 && p.completed==0
+    assert !p.active && !p.clear && p.left==0 && p.right==0
+    assert p.tick(due+1)==0 && p.tick(due+1000)==0
+}
+
+test "native10 same-batch stop then start drops pending clear" {
+    let p = eyes.Player.new()
+    assert p.custom("00600000006000c8",1,0)
+    assert p.tick(0)==1 && p.left==0x006000 && p.right==0x000060
+    p.ack(1,true)
+
+    // The two Player calls made by blue-eyes-stop and blue-eyes-v1, no tick between.
+    p.stop()
+    assert !p.active && p.clear
+    assert p.callsign(false,1)
+    assert p.runs==2 && p.active && !p.clear
+    assert p.tick(2)==1 && p.left==0x600000 && p.right==0x600000
+    assert p.completed==0
+}
