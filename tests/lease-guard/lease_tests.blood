@@ -1,0 +1,66 @@
+// Appended to the upstream in-memory fixture in a fresh host-only package.
+// These are native10 characterizations, not assertions about desired behavior.
+priv fn lose_renewals(seconds: u32) needs { blood_net.FrameDev, MockCtrl } {
+    let client = blood_net.NetStack.new(CLI1_MAC, blood_net.Ipv4Addr.ZERO, 0)
+    let server = blood_net.DhcpServer.new(SRV_IP)
+    let arp = blood_net.ArpTable.new()
+    let frame: [u8;1536] = [0;1536]
+    let reply: [u8;1536] = [0;1536]
+    let option: [u8;1] = [0;1]
+    for round in 0..2 {
+        // The same operation Link.pump uses at a Wi-Fi up edge.
+        client.enable_dhcp_client()
+        assert !client.has_ip()
+        assert client.dhcp_client.state == blood_net.DHCPC_DISCOVERING
+        let _ = client.poll()
+        for i in 0..2 {
+            let n = MockCtrl.pop_tx(mut frame)
+            assert find_dhcp_opt(frame,n.to_u64(),53,mut option) == 1
+            assert option[0] == if i==0 { blood_net.DHCP_MSG_DISCOVER } else { blood_net.DHCP_MSG_REQUEST }
+            let .Some(ip) = blood_net.parse_ipv4(frame,n.to_u64()) else { assert false; return }
+            let .Some(udp) = blood_net.parse_udp(frame,ip) else { assert false; return }
+            let count = blood_net.handle_dhcp(mut server,mut arp,SRV_MAC,ip,udp,frame,mut reply,10,blood_net.FrameDev.now_ms())
+            assert count>0 && MockCtrl.push_rx(reply,count)
+            let _ = client.poll()
+        }
+        assert client.has_ip() && client.ip_addr()==CLI1_IP
+        assert client.dhcp_client.state==blood_net.DHCPC_BOUND
+        assert MockCtrl.pop_tx(mut frame)>0 // gratuitous ARP
+        assert MockCtrl.tx_count()==0
+        if round==1 { return }
+
+        // Vary only the post-ACK lease. No replies delivered until next link-up.
+        client.dhcp_client.lease_secs = seconds
+        let start = client.dhcp_client.bound_ms
+        let half = seconds.to_u64()*500
+        MockCtrl.set_now_ms(start+half-1)
+        let _ = client.poll()
+        assert MockCtrl.tx_count()==0
+        let offset=half
+        while offset<=half*2 {
+            MockCtrl.set_now_ms(start+offset)
+            let _ = client.poll()
+            if seconds==60 {
+                assert MockCtrl.tx_count()==0
+            } else {
+                assert MockCtrl.tx_count()==1
+                let n = MockCtrl.pop_tx(mut frame)
+                assert find_dhcp_opt(frame,n.to_u64(),53,mut option)==1
+                assert option[0]==blood_net.DHCP_MSG_REQUEST
+            }
+            offset+=5000
+        }
+        MockCtrl.set_now_ms(start+half*2+1)
+        let _ = client.poll()
+        // Defect: no local retirement, even after expiry.
+        assert client.has_ip() && client.ip_addr()==CLI1_IP
+        assert client.dhcp_client.state==blood_net.DHCPC_BOUND
+    }
+}
+
+test "native10 lease characterization short lease" {
+    provide { MockFrameDev } { lose_renewals(60) }
+}
+test "native10 lease characterization unanswered renewals" {
+    provide { MockFrameDev } { lose_renewals(120) }
+}
