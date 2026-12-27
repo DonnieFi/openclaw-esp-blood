@@ -1,0 +1,36 @@
+namespace eyes.tests
+
+test "bounded nested gateway JSON" {
+    let src = b"{\"meta\":{\"id\":\"wrong\"},\"id\":\"call-2\", \"ts\":1798395632980,\"payload\":[1,-2.4e+3,null,false,true]}"
+    assert eyes.valid(src)
+    assert eyes.field(src,"id").is_text(src,"call-2")
+    assert eyes.field(src,"ts").uint(src,0) == 1798395632980
+    assert eyes.field(src,"absent").empty()
+    assert eyes.field(b"{\"id\":1,\"id\":2}", "id").empty()
+}
+
+test "bounds and invalid frames" {
+    assert !eyes.valid(b"")
+    assert !eyes.valid(b"{\"id\":1,}")
+    assert !eyes.valid(b"[1 2]")
+    assert !eyes.valid(b"[01]")
+    assert !eyes.valid(b"null{}")
+    assert !eyes.valid(b"{\"k\":2e}")
+    assert !eyes.valid(b"{\"k\":\"\\uXXYY\"}")
+    assert !eyes.valid(b"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]")
+    let src = b"{\"ts\":12345678901234567890}"
+    assert eyes.field(src,"ts").uint(src,77)==77
+}
+
+test "invocation params escaped once" {
+    let src = b"{\"paramsJSON\":\"{\\\"pin\\\":8}\"}"
+    assert eyes.valid(src)
+    let buf: [u8; 16] = [0;16]
+    let field = eyes.field(src,"paramsJSON")
+    assert field.decode(src,mut buf)==9
+    assert eyes.valid(buf[..9])
+    assert eyes.field(buf[..9],"pin").uint(buf,0)==8
+    let tiny: [u8; 4] = [0;4]
+    assert field.decode(src,mut tiny)==-1
+}
+

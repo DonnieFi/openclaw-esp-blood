@@ -1,0 +1,181 @@
+namespace eyes
+
+// One sequence at a time. No command, including BOOT, builds a backlog.
+// Colours are packed as 0xRRGGBB. The library driver serializes GRB.
+pub struct Player {
+    pub lefts: [u32; 24]
+    pub rights: [u32; 24]
+    pub holds: [u64; 24]
+    pub count: u64
+    pub total: u64
+    pub fired: u64
+    pub due: u64
+    pub since: u64
+    pub elapsed: u64
+    pub left: u32
+    pub right: u32
+    pub runs: u64
+    pub completed: u64
+    pub buttons: u64
+    pub frames: u64
+    pub faults: u64
+    pub longestSlip: u64
+    pub active: bool
+    pub clear: bool
+    pub source: u8
+    pub edge: u64
+    pub raw: bool
+    pub stable: bool
+    pub armed: bool
+}
+
+pub fn Player.new() -> Player {
+    Player {
+        lefts:[0;24], rights:[0;24], holds:[0;24], count:0, total:0,
+        fired:0, due:0, since:0, elapsed:0, left:0, right:0, runs:0, completed:0,
+        buttons:0, frames:0, faults:0, longestSlip:0, active:false, clear:false,
+        source:0, edge:0, raw:false, stable:false, armed:false,
+    }
+}
+
+priv fn Player.start(mut p: Player, n: u64, repeat: u64, source: u8, now: u64) {
+    p.count = n
+    p.total = n*repeat
+    p.fired = 0
+    p.since = now
+    p.due = now
+    p.longestSlip = 0
+    p.source = source
+    p.active = true
+    p.clear = false
+    p.runs += 1
+    if source == 1 { p.buttons += 1 }
+}
+
+pub fn Player.callsign(mut p: Player, button: bool, now: u64) -> bool {
+    if p.active { return false }
+    for f in 0..6 {
+        let k = f.to_i64()
+        p.lefts[f] = port(k,0).to_u32()
+        p.rights[f] = port(k,1).to_u32()
+        p.holds[f] = port(k,2).to_u64()
+    }
+    p.start(6,1,if button { 1 } else { 2 },now)
+    true
+}
+
+// Require release after power-up, then 40 ms of stable input for each transition.
+pub fn Player.sample(mut p: Player, pressed: bool, now: u64) -> bool {
+    if pressed != p.raw {
+        p.raw = pressed
+        p.edge = now
+        return false
+    }
+    if now < p.edge || now-p.edge < 40 { return false }
+    if !pressed { p.armed = true }
+    if p.stable == pressed { return false }
+    p.stable = pressed
+    if !pressed || !p.armed { return false }
+    p.armed = false
+    p.callsign(true,now)
+}
+
+priv fn hex_number(chars: [u8]) -> u32 {
+    let v: u32 = 0
+    for i in 0..chars.len() {
+        let n = nibble(chars[i])
+        if n > 15 { return 0xffffffff }
+        v = v*16 + n
+    }
+    v
+}
+
+// Scale both eyes by the same factor to maintain perceived colour and relative intensity.
+priv fn peak(rgb: u32) -> u32 {
+    let a = rgb >> 16
+    let b = (rgb >> 8) & 255
+    let c = rgb & 255
+    if b > a { a = b }
+    if c > a { a = c }
+    a
+}
+priv fn dim(rgb: u32, scale: u32) -> u32 {
+    if scale <= 96 { return rgb }
+    let r = ((rgb>>16)*96+scale/2)/scale
+    let g = (((rgb>>8)&255)*96+scale/2)/scale
+    let b = ((rgb&255)*96+scale/2)/scale
+    (r<<16) | (g<<8) | b
+}
+
+// Each 16-digit frame: LLLLLLRRRRRRMMMM, M = milliseconds in hex.
+// Validate the entire command before changing state.
+pub fn Player.custom(mut p: Player, data: [u8], repeat: u64, now: u64) -> bool {
+    if p.active || repeat < 1 || repeat > 12 || data.len()==0 || data.len()>384 || data.len()%16 != 0 { return false }
+    let n = data.len()/16
+    let sum: u64 = 0
+    let scale: u32 = 96
+    for i in 0..n {
+        let k = i*16
+        let l = hex_number(data[k..k+6])
+        let r = hex_number(data[k+6..k+12])
+        let hold = hex_number(data[k+12..k+16]).to_u64()
+        if l>0xffffff || r>0xffffff || hold<200 || hold>30000 { return false }
+        if peak(l)>scale { scale = peak(l) }
+        if peak(r)>scale { scale = peak(r) }
+        sum += hold
+    }
+    if sum * repeat > 30000 { return false }
+    for i in 0..n {
+        let k = i*16
+        p.lefts[i] = dim(hex_number(data[k..k+6]),scale)
+        p.rights[i] = dim(hex_number(data[k+6..k+12]),scale)
+        p.holds[i] = hex_number(data[k+12..k+16]).to_u64()
+    }
+    p.start(n,repeat,3,now)
+    true
+}
+
+pub fn Player.stop(mut p: Player) {
+    p.total = 0
+    p.active = false
+    p.clear = true
+}
+
+// Return 1 = new frame, 2 = clear both eyes, 0 = no hardware transaction.
+pub fn Player.tick(mut p: Player, now: u64) -> u8 {
+    if p.clear {
+        p.clear = false
+        p.left = 0
+        p.right = 0
+        return 2
+    }
+    if !p.active || now < p.due { return 0 }
+    if now-p.due > p.longestSlip { p.longestSlip = now-p.due }
+    if p.fired == p.total {
+        p.elapsed = now-p.since
+        p.active = false
+        p.left = 0
+        p.right = 0
+        return 2
+    }
+    let f = p.fired % p.count
+    p.left = p.lefts[f]
+    p.right = p.rights[f]
+    p.due = now+p.holds[f]
+    p.fired += 1
+    1
+}
+
+// Count completed patterns only after the driver's final off transaction succeeds.
+pub fn Player.ack(mut p: Player, code: u8, ok: bool) {
+    if !ok {
+        p.faults += 1
+        p.active = false
+        p.clear = code == 1
+        p.total = 0
+    } else if code == 1 { p.frames += 1 }
+    else if code == 2 && p.total > 0 && p.fired == p.total {
+        p.completed += 1
+        p.total = 0
+    }
+}

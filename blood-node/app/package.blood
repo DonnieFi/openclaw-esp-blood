@@ -1,0 +1,14 @@
+Package {
+    name: "blue"
+    version: "0.1.0"
+    entry: "blue.main"
+    caps: []
+    deps: [
+        Dep { name: "eyes", source: .Path { path: "../core" } },
+        Dep { name: "lamps", source: .Path { path: "../led" } },
+        Dep { name: "ws", source: .Path { path: "../ws" } },
+        Dep { name: "stream", source: .Path { path: "../stream" } },
+        Dep { name: "blood_net", source: .Path { path: "../generated/blood_net" } }
+    ]
+    ffi: Ffi { symbols: ["esp_*", "wifi_*"] }
+}

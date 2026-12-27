@@ -1,0 +1,16 @@
+namespace eyes
+// Stock v1.4.1 handshake helper via Blood Anything; only the generated export
+// is renamed here. See ../port/README.md and ../port/LICENSE.stock.
+pub fn stock_hex(a0: i64) -> i64 {
+    if ((a0 >= 48) && (a0 <= 57)) {
+        return (a0 - 48)
+    }
+    if ((a0 >= 97) && (a0 <= 102)) {
+        return ((a0 - 97) + 10)
+    }
+    if ((a0 >= 65) && (a0 <= 70)) {
+        return ((a0 - 65) + 10)
+    }
+    return -1
+}
+

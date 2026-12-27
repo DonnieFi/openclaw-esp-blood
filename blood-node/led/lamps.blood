@@ -1,0 +1,141 @@
+namespace lamps
+
+pub extern service Reg {
+    fn mmio_read32(addr: u32) -> u32 = "esp_mmio_read32"
+    fn mmio_write32(addr: u32, value: u32) -> () = "esp_mmio_write32"
+    fn read_cycles() -> u32 = "esp_read_cycles"
+    fn cpu_freq_mhz() -> u32 = "esp_cpu_freq_mhz"
+}
+
+// One 100 ns tick; RMT symbol has duration0:15, level0:1,
+// duration1:15, level1:1. Both pulses end low.
+pub fn symbol(bit: bool) -> u32 {
+    if bit { 0x0006_8006 } else { 0x0009_8003 }
+}
+
+// The generic symbol() above describes the earlier 600 ns SK6812 profile.
+// Blue Eyes specifically uses the EC20. OPSCO SK6812-EC20-001 A/2 p.7
+// requires T1H >= 700 ns and Reset >= 200 us. Use the tested ESP-IDF
+// led_strip 3.1.1 profile at 10 MHz: zero 3/9, one 7/6, latch 1400/1400.
+pub fn ec20_symbol(bit: bool) -> u32 {
+    if bit { 0x0006_8007 } else { symbol(false) }
+}
+pub fn ec20_latch() -> u32 { 0x0578_0578 }
+
+// The wire order is G7..G0, R7..R0, B7..B0 for each pixel.
+pub fn wire_bit(left: u32, right: u32, index: u32) -> bool {
+    if index >= 48 { return false }
+    let color = if index < 24 { left } else { right }
+    let k = index % 24
+    let shift = if k < 8 { 15 - k } else if k < 16 { 31 - k } else { 23 - k }
+    ((color >> shift) & 1) != 0
+}
+
+priv fn update(addr: u32, clear: u32, set: u32) needs { Reg } {
+    Reg.mmio_write32(addr, (Reg.mmio_read32(addr) & ~clear) | set)
+}
+
+// Read-modify-writes of this peripheral require caller serialization.
+priv fn conf_trigger(bit: u32) needs { Reg } {
+    // WT command bits must not be replayed from a peripheral read.
+    let a: u32 = 0x6000_6010
+    let commands: u32 = 0x0100_0087
+    Reg.mmio_write32(a, (Reg.mmio_read32(a) & ~commands) | bit)
+}
+
+priv fn reset_pointer() needs { Reg } {
+    conf_trigger(2)
+    conf_trigger(0)
+    conf_trigger(4)
+    conf_trigger(0)
+}
+
+// Minimum low time for first frame and after error, independent of scheduler
+// preemption. Bounded even if a broken cycle counter or clock is reported.
+@overflow(wrap)
+priv fn low_wait() -> bool needs { Reg } {
+    let mhz = Reg.cpu_freq_mhz()
+    if mhz == 0 || mhz > 1000 { return false }
+    let start = Reg.read_cycles()
+    let count: u32 = 0
+    while count < 1000000 {
+        if Reg.read_cycles() - start >= mhz * 280 { return true }
+        count += 1
+    }
+    false
+}
+
+pub fn init() needs { Reg } {
+    // GPIO output disabled and latch low before mux changes.
+    Reg.mmio_write32(0x6009_1028, 0x100)
+    Reg.mmio_write32(0x6009_100c, 0x100)
+    // No peripheral reset: that would reset other RMT channels.
+    update(0x6009_602c, 2, 1)
+    // F80M / 1; all channel users must agree on shared clock configuration.
+    update(0x6009_6030, 0x007f_ffff, 0x0050_0000)
+    // Direct RAM access, clock on, memory powered.
+    update(0x6000_6068, 0x0000_0007, 0x8000_000b)
+    update(0x6000_6040, 0x0000_1111, 0)
+    update(0x6000_606c, 1, 0)
+    update(0x6000_6058, 0x000f_fe00, 0)
+    // One-shot, no wrap/carrier, idle driven low, /8, 2 blocks.
+    update(0x6000_6010, 0x0027_ffbf | 0x0100_0007, 0x0002_0840)
+    reset_pointer()
+    conf_trigger(0x0100_0000)
+    // Reset the channel divider after changing it, as in the C6 low-level driver.
+    Reg.mmio_write32(0x6000_6070, 1)
+    Reg.mmio_write32(0x6000_6044, 0x1111)
+    // GPIO8 output matrix = RMT output 0, non-inverted, GPIO OE.
+    update(0x6009_1574, 0x7ff, 0x247)
+    update(0x6009_0024, 0x7000, 0x1000)
+    Reg.mmio_write32(0x6009_1024, 0x100)
+    // GPIO9 input, pull-up; never drive the BOOT strap.
+    Reg.mmio_write32(0x6009_1028, 0x200)
+    update(0x6009_0028, 0x7380, 0x1300)
+}
+
+pub fn pressed() -> bool needs { Reg } {
+    (Reg.mmio_read32(0x6009_103c) & 0x200) == 0
+}
+
+priv fn abort() needs { Reg } {
+    conf_trigger(0x80)
+    conf_trigger(0x0100_0080)
+    reset_pointer()
+    Reg.mmio_write32(0x6000_6044, 0x1111)
+}
+
+pub fn pair(left: u32, right: u32) -> bool needs { Reg } {
+    if !low_wait() { return false }
+    reset_pointer()
+    let i: u32 = 0
+    while i < 48 {
+        Reg.mmio_write32(0x6000_6400 + i * 4, ec20_symbol(wire_bit(left, right, i)))
+        i += 1
+    }
+    // Two 140 us low halves followed by the zero terminator.
+    Reg.mmio_write32(0x6000_64c0, ec20_latch())
+    Reg.mmio_write32(0x6000_64c4, 0)
+    // Readback orders the final peripheral RAM store before start.
+    let _barrier = Reg.mmio_read32(0x6000_64c4)
+    Reg.mmio_write32(0x6000_6044, 0x1111)
+    conf_trigger(0x0100_0000)
+    conf_trigger(1)
+    let n: u32 = 0
+    while n < 1000000 {
+        let flags = Reg.mmio_read32(0x6000_6038)
+        if (flags & 0x10) != 0 { abort(); return false }
+        if (flags & 1) != 0 {
+            Reg.mmio_write32(0x6000_6044, 0x1111)
+            return true
+        }
+        n += 1
+    }
+    let flags = Reg.mmio_read32(0x6000_6038)
+    if (flags & 0x11) == 1 {
+        Reg.mmio_write32(0x6000_6044, 0x1111)
+        return true
+    }
+    abort()
+    false
+}

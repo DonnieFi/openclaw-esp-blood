@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="384" viewBox="0 0 1280 384" role="img" aria-labelledby="title description">
+<title id="title">openclaw-esp-blood · Blue Eyes</title>
+<desc id="description">A Blood OpenClaw node for the Reil Industrial ESP32-C6. Two glowing blue eyes and the six steps of its signature sequence.</desc>
+<defs>
+<linearGradient id="bg" x2="1" y2=".22"><stop stop-color="#06182e"/><stop offset="1" stop-color="#112e4b"/></linearGradient>
+</defs>
+<rect width="1280" height="384" rx="22" fill="url(#bg)"/>
+<g font-family="DejaVu Sans, sans-serif">
+<g fill="#1a80ff" stroke="#a4d8ff" stroke-width="3"><circle cx="69" cy="68" r="11"/><circle cx="102" cy="68" r="11"/></g>
+<text x="138" y="75" font-size="21" font-weight="bold" letter-spacing="3.5" fill="#5ee7ce">BLUE EYES  /  02  NODE</text>
+<text x="55" y="177" font-size="66" letter-spacing="-2.6" font-weight="bold" fill="#f4f8ff">openclaw-esp-blood</text>
+<text x="59" y="235" font-size="30" fill="#d1e3f6">One message. Two eyes. Eight seconds.</text>
+<g font-family="DejaVu Sans Mono, monospace" font-size="19" fill="#c3ddf7">
+<rect x="59" y="287" width="5" height="30" rx="2.5" fill="#5ee7ce"/>
+<text x="82" y="309">ESP32-C6   /   4 MiB   /   RV32</text>
+</g>
+<g transform="translate(497,302)"><circle r="8" fill="#ff6265"/><circle cx="19" r="8" fill="#ff6265"/></g>
+<g transform="translate(548,302)"><circle r="8" fill="#4098ff"/><circle cx="19" r="8" fill="#4098ff"/></g>
+<g transform="translate(599,302)"><circle r="8" fill="#ffa336"/><circle cx="19" r="8" fill="#43da98"/></g>
+<g transform="translate(650,302)"><circle r="8" fill="#43da98"/><circle cx="19" r="8" fill="#ffa336"/></g>
+<g transform="translate(701,302)"><circle r="8" fill="#ffa336"/><circle cx="19" r="8" fill="#43da98"/></g>
+<g transform="translate(752,302)"><circle r="8" fill="#43da98"/><circle cx="19" r="8" fill="#ffa336"/></g>
+</g>
+<g transform="translate(819 0)">
+<defs><pattern id="dotGrid" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#83acde" opacity=".31"/></pattern>
+<radialGradient id="halo"><stop stop-color="#96e9ff" offset="0"/><stop stop-color="#0a86ff" offset=".31"/><stop stop-color="#1864ff" stop-opacity=".26" offset=".57"/><stop stop-color="#1568ff" stop-opacity="0" offset="1"/></radialGradient>
+<linearGradient id="case" x2="1" y2="1"><stop stop-color="#163966"/><stop offset="1" stop-color="#0b203e"/></linearGradient></defs>
+<rect width="470" height="380" fill="url(#dotGrid)"/>
+<g fill="none" stroke="#3e77a1" stroke-width="1.5" stroke-linejoin="round"><path d="M0 139H49L88 178H122M0 210H46L78 242H116M35 309H80L119 270M350 100H395L429 66H465M354 208H400L433 241H466M336 306H399L457 364"/>
+<circle cx="4" cy="139" r="3.2" fill="#54e2d6"/><circle cx="4" cy="210" r="3.2" fill="#54e2d6"/><circle cx="35" cy="309" r="3.2" fill="#54e2d6"/><circle cx="463" cy="66" r="3.2" fill="#54e2d6"/><circle cx="464" cy="241" r="3.2" fill="#54e2d6"/><circle cx="456" cy="363" r="3.2" fill="#54e2d6"/></g>
+<rect x="100" y="30" width="270" height="319" rx="21" fill="url(#case)" stroke="#4388be" stroke-width="2"/>
+<circle cx="117" cy="54" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="78.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="103" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="127.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="152" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="176.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="201" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="225.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="250" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="274.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="299" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="117" cy="323.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="54" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="78.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="103" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="127.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="152" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="176.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="201" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="225.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="250" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="274.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="299" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/><circle cx="353" cy="323.5" r="5.4" stroke="#7fa8c2" stroke-width="2" fill="#061c34"/>
+<rect x="147" y="48" width="176" height="89" rx="6" fill="#0b2037" stroke="#5294c7" stroke-width="1.8"/><path d="M161 74H171V59H183V74H195V59H207V74H219V59H231V74H243V59H255V74H267V59H279V74H291V59H308V75" stroke="#66d6d0" stroke-width="2.7" fill="none"/>
+<text x="235" y="113" font-family="monospace" text-anchor="middle" font-size="17" fill="#acd4f2" letter-spacing="3">ESP32-C6</text>
+<g stroke="#559ad4" opacity=".68" fill="none" stroke-width="1.7"><path d="M158 137V155L177 174V195M312 137V155L293 174V195M227 137V155L204 178V193M243 137V155L266 178V193M178 240V281M293 240V281M209 229L222 242V318M261 229L248 242V318M235 155V298"/></g>
+<g><circle cx="178" cy="213" r="87" fill="url(#halo)"/><circle cx="178" cy="213" r="40" fill="none" stroke="#66b6ff" stroke-width="1.5"/><circle cx="178" cy="213" r="26" fill="#137cff" stroke="#99deff" stroke-width="3.2"/><circle cx="171" cy="206" r="8" fill="#eafaff"/></g><g><circle cx="292" cy="213" r="87" fill="url(#halo)"/><circle cx="292" cy="213" r="40" fill="none" stroke="#66b6ff" stroke-width="1.5"/><circle cx="292" cy="213" r="26" fill="#137cff" stroke="#99deff" stroke-width="3.2"/><circle cx="285" cy="206" r="8" fill="#eafaff"/></g>
+<rect x="158" y="277" width="34" height="28" rx="4" fill="#0d223a" stroke="#81accb" stroke-width="2"/><circle cx="175" cy="291" r="8" fill="#99b5ca"/><text x="175" y="323" font-family="monospace" font-size="11" fill="#bdd6ea" text-anchor="middle">RESET</text><rect x="278" y="277" width="34" height="28" rx="4" fill="#0d223a" stroke="#81accb" stroke-width="2"/><circle cx="295" cy="291" r="8" fill="#56e2cb"/><text x="295" y="323" font-family="monospace" font-size="11" fill="#bdd6ea" text-anchor="middle">BOOT</text>
+<rect x="207" y="321" width="56" height="39" rx="7" fill="#1d3650" stroke="#8eb0cc" stroke-width="2"/><path d="M216 348H254" stroke="#8eb0cc" stroke-width="4" stroke-linecap="round"/></g>
+</svg>

@@ -1,0 +1,62 @@
+namespace eyes
+
+// No dynamic strings; the output is unusable on overflow.
+pub struct Out {
+    pub b: [u8; 2048]
+    pub len: u64
+    pub failed: bool
+}
+
+pub fn Out.new() -> Out { Out { b:[0;2048], len:0, failed:false } }
+pub fn Out.reset(mut w: Out) { w.len=0; w.failed=false }
+pub fn Out.add(mut w: Out, c: u8) {
+    if w.len >= 2048 { w.failed = true; return }
+    w.b[w.len] = c
+    w.len += 1
+}
+pub fn Out.text(mut w: Out, s: [u8]) {
+    if s.len() > 2048-w.len { w.failed = true; return }
+    for i in 0..s.len() { w.b[w.len+i] = s[i] }
+    w.len += s.len()
+}
+pub fn Out.num(mut w: Out, n: u64) {
+    let digits: [u8;20] = [0;20]
+    let i: u64 = 20
+    let v = n
+    while i>0 {
+        i -= 1
+        digits[i] = (v%10).to_u8() + 48
+        v = v/10
+        if v==0 { break }
+    }
+    w.text(digits[i..20])
+}
+pub fn Out.truth(mut w: Out, value: bool) {
+    if value { w.text("true") } else { w.text("false") }
+}
+pub fn Out.quoted(mut w: Out, src: [u8]) {
+    w.add(34)
+    for i in 0..src.len() {
+        let c = src[i]
+        if c < 32 || c > 126 { w.failed = true; return }
+        if c==34 || c==92 { w.add(92) }
+        w.add(c)
+    }
+    w.add(34)
+}
+pub fn Out.ipv4(mut w: Out, ip: [u8;4]) {
+    for i in 0..4 {
+        if i>0 { w.add(46) }
+        w.num(ip[i].to_u64())
+    }
+}
+pub fn ascii_token(data: [u8]) -> bool {
+    if data.len()==0 || data.len()>256 { return false }
+    for i in 0..data.len() {
+        let c = data[i]
+        if !(c>=48 && c<=57) && !(c>=65 && c<=90) && !(c>=97 && c<=122) &&
+           c!=45 && c!=95 && c!=46 && c!=58 && c!=61 { return false }
+    }
+    true
+}
+

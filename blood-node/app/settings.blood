@@ -1,0 +1,152 @@
+namespace blue
+
+// 336-byte record in the runtime's two CRC-protected slots, separate from ESP-IDF NVS.
+// 0 magic,4 SSID length,5 key length,6 token length,7 kind,8 IPv4,12 port,
+// 16 seed[32],48 SSID[32],80 passphrase[64],144 token[192].
+// Never store a setup code. Kind 0 = needs token, 1 = transient, 2 = device session, 3 = ROM one-shot input.
+pub struct Settings {
+    pub raw: [u8;336]
+    pub seed: [u8;32]
+    pub dest: [u8;4]
+    pub port: u16
+    pub id: [u8;64]
+}
+pub fn Settings.new() -> Settings {
+    Settings { raw:[0;336],seed:[0;32],dest:[0;4],port:0,id:[0;64] }
+}
+
+priv fn acceptable(data: [u8]) -> bool {
+    if data.len()!=336 || !eyes.same(data[..4],"BE01") { return false }
+    if data[4]<1 || data[4]>32 || data[5]<8 || data[5]>63 || data[6]>192 { return false }
+    if data[7]>3 || (data[7]==0 && data[6]!=0) { return false }
+    if data[7]!=0 && !eyes.ascii_token(data[144..144+data[6].to_u64()]) { return false }
+    if data[12]==0 && data[13]==0 { return false }
+    if data[8]!=10 && !(data[8]==192 && data[9]==168) && !(data[8]==172 && data[9]>=16 && data[9]<32) { return false }
+    if data[11]==0 || data[11]==255 { return false }
+    let differs: u8 = 0
+    for i in 16..48 { differs = differs | (data[16]^data[i]) }
+    differs!=0
+}
+priv fn Settings.persist(s: Settings) -> bool needs { Radio } {
+    if (s.raw[7]!=0 && s.raw[7]!=2) || !acceptable(s.raw) { return false }
+    if Radio.flash_save(s.raw,336)!=0 { return false }
+    let verify: [u8;336] = [0;336]
+    Radio.flash_load(mut verify,336)==336 && eyes.same(verify,s.raw)
+}
+// A valid session in RAM is not proof of durable storage. On a later
+// authenticated reconnect retry exactly once if the previous save failed,
+// even when the gateway reuses the key or omits an unchanged device token.
+pub fn Settings.update_token(mut s: Settings, key: [u8], saved: bool) -> bool needs { Radio } {
+    if key.len()>192 { return false }
+    if s.raw[7]==2 && (key.len()==0 || eyes.same(s.raw[144..144+s.raw[6].to_u64()],key)) {
+        if saved { return true }
+        return s.persist()
+    }
+    if key.len()==0 || !eyes.ascii_token(key) { return false }
+    s.raw[6] = key.len().to_u8()
+    s.raw[7] = 2
+    for i in 144..336 { s.raw[i]=0 }
+    for i in 0..key.len() { s.raw[144+i]=key[i] }
+    s.persist()
+}
+
+// A previously initialized identity is never replaced through this path.
+// USB input is enabled only on a fresh board or after an interrupted first pairing.
+// Packet: fixed 336 byte record + SHA-256 for transfer integrity; physical USB is trusted.
+priv fn Settings.receive(mut s: Settings, initial: bool) -> bool needs { Radio } {
+    let buf: [u8;368] = [0;368]
+    let pos: u64 = 0
+    let last: u64 = 0
+    let report: u64 = 0
+    let sent: u32 = 0
+    let magic = b"BE01"
+    while pos<368 {
+        let t = Radio.now()
+        if sent<4 && t>=report && pos==0 {
+            // A full IN FIFO is not a sent setup prompt. Keep polling the
+            // independent OUT path; never flush incoming provisioning data.
+            if (Radio.reg(0x6000_f004)&2)!=0 {
+                mark("setup",if initial { 1 } else { 2 })
+                sent+=1
+            }
+            report = t+950
+        }
+        if pos>0 && t>last+1800 { pos=0 }
+        if (Radio.reg(0x6000_f004)&4)!=0 {
+            let c = (Radio.reg(0x6000_f000)&255).to_u8()
+            if pos==0 && c==63 { sent=0; report=0; continue }
+            if pos<4 && c!=magic[pos] {
+                pos=0
+                if c==66 { buf[0]=66; pos=1 }
+            } else {
+                buf[pos]=c
+                pos += 1
+            }
+            last=t
+        }
+        // No ROM delay here. A slow polling iteration can otherwise leave the
+        // 64-byte USB endpoint blocked longer than the setup inter-byte limit.
+        // Radio.now() and the FIFO read above are volatile and bounded per poll.
+    }
+    let digest = std.crypto.sha256(buf[..336])
+    if !eyes.same(buf[336..368],digest) || buf[7]!=1 || buf[6]==0 || buf[6]>192 ||
+       !eyes.ascii_token(buf[144..144+buf[6].to_u64()]) {
+        mark("usb_rejected",1)
+        return false
+    }
+    if initial {
+        if !acceptable(buf[..336]) { mark("usb_rejected",2); return false }
+        for i in 0..144 { s.raw[i]=buf[i] }
+        s.raw[6]=0
+        s.raw[7]=0
+        if !s.persist() { mark("save_fail",1); return false }
+    }
+    s.raw[6]=buf[6]
+    s.raw[7]=1
+    for i in 144..336 { s.raw[i]=buf[i] }
+    true
+}
+// One-shot recovery when cold-boot USB CDC is unavailable. The ROM writer
+// may stage a kind-3 packet only in the verified empty application store.
+// Convert both slots to token-free kind 0 before using the limited setup code.
+// On interruption the last valid identity is retained; never regenerate it.
+priv fn Settings.consume_once(mut s: Settings) -> bool needs { Radio } {
+    if s.raw[7]!=3 || !acceptable(s.raw) { return false }
+    let one: [u8;192]=[0;192]
+    let n=s.raw[6].to_u64()
+    for i in 0..n { one[i]=s.raw[144+i] }
+    for i in 144..336 { s.raw[i]=0 }
+    s.raw[6]=0
+    s.raw[7]=0
+    if !s.persist() || !s.persist() { mark("save_fail",3); return false }
+    s.raw[6]=n.to_u8()
+    s.raw[7]=1
+    for i in 0..n { s.raw[144+i]=one[i] }
+    mark("consumed",1)
+    true
+}
+
+pub fn Settings.setup(mut s: Settings) -> bool needs { Radio } {
+    let n=Radio.flash_load(mut s.raw,336)
+    if n!=0 && (n!=336 || !acceptable(s.raw) || s.raw[7]==1) { mark("bad_profile",1); return false }
+    if n==336 && s.raw[7]==3 && !s.consume_once() { return false }
+    if n==0 || s.raw[7]==0 {
+        while !s.receive(n==0) { Radio.delay(100000) }
+    }
+    if !acceptable(s.raw) { return false }
+    for i in 0..32 { s.seed[i]=s.raw[16+i] }
+    for i in 0..4 { s.dest[i]=s.raw[8+i] }
+    s.port=s.raw[12].to_u16()*256+s.raw[13].to_u16()
+    s.id=eyes.node_id(std.crypto.ed25519_public(s.seed))
+    mark("profile",s.raw[7].to_u64())
+    true
+}
+
+pub fn Settings.associate(s: Settings) -> bool needs { Radio } {
+    let rc=Radio.sta(s.raw[48..80],s.raw[4].to_u32(),s.raw[80..144],s.raw[5].to_u32())
+    if rc==0 { mark("sta",1); return true }
+    if rc == -3 { mark("sta",0); return true }
+    mark("radio_fail",1)
+    false
+}
+

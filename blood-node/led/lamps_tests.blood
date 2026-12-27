@@ -1,0 +1,23 @@
+namespace lamps
+
+test "GRB wire serialization and pulse timings" {
+    assert symbol(false) == 0x0009_8003
+    assert symbol(true) == 0x0006_8006
+    assert wire_bit(0x008000, 0, 0)
+    assert !wire_bit(0x008000, 0, 1)
+    assert wire_bit(0x800000, 0, 8)
+    assert wire_bit(0x000080, 0, 16)
+    assert wire_bit(0, 0x010101, 31)
+    assert wire_bit(0, 0x010101, 39)
+    assert wire_bit(0, 0x010101, 47)
+    assert !wire_bit(0xffffff, 0xffffff, 48)
+}
+
+test "all 48 bits of two nontrivial RGB colors are serialized as GRB" {
+    let expected: u64 = 0x341256cdabef
+    let i: u32 = 0
+    while i < 48 {
+        assert wire_bit(0x123456, 0xabcdef, i) == (((expected >> (47 - i)) & 1) != 0)
+        i += 1
+    }
+}

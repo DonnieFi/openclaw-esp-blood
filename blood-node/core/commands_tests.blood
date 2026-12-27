@@ -1,0 +1,61 @@
+namespace eyes.tests
+priv const ID: [u8;64] = b"7777777777777777777777777777777777777777777777777777777777777777"
+
+test "command, duplicate guard, busy, stop, invalid pin and malformed key" {
+    let w = eyes.Out.new()
+    let s = eyes.Stats.new()
+    let p = eyes.Player.new()
+    let cmd = b"{\"id\":\"cmd-1\",\"nodeId\":\"7777777777777777777777777777777777777777777777777777777777777777\",\"command\":\"gpio.write\",\"paramsJSON\":\"{\\\"pin\\\":8,\\\"level\\\":0,\\\"waveform\\\":\\\"blue-eyes-v1\\\"}\"}"
+    assert eyes.invoke(mut w,mut s,mut p,cmd,ID)
+    assert p.active && p.runs==1 && p.source==2
+    assert eyes.valid(w.b[..w.len])
+    assert eyes.invoke(mut w,mut s,mut p,cmd,ID)
+    assert p.runs==1 && s.errors==0
+    let busy = b"{\"id\":\"cmd-2\",\"nodeId\":\"7777777777777777777777777777777777777777777777777777777777777777\",\"command\":\"gpio.write\",\"paramsJSON\":\"{\\\"pin\\\":8,\\\"level\\\":0,\\\"waveform\\\":\\\"blue-eyes-v1\\\"}\"}"
+    assert eyes.invoke(mut w,mut s,mut p,busy,ID)
+    assert s.errors==1 && eyes.valid(w.b[..w.len])
+    let stop = b"{\"id\":\"cmd-3\",\"nodeId\":\"7777777777777777777777777777777777777777777777777777777777777777\",\"command\":\"gpio.write\",\"paramsJSON\":\"{\\\"pin\\\":8,\\\"level\\\":0,\\\"waveform\\\":\\\"blue-eyes-stop\\\"}\"}"
+    assert eyes.invoke(mut w,mut s,mut p,stop,ID)
+    assert !p.active
+    assert eyes.invoke(mut w,mut s,mut p,cmd,ID)
+    assert !p.active
+    let pin = b"{\"id\":\"cmd-4\",\"nodeId\":\"7777777777777777777777777777777777777777777777777777777777777777\",\"command\":\"gpio.write\",\"paramsJSON\":\"{\\\"pin\\\":1,\\\"level\\\":0,\\\"waveform\\\":\\\"blue-eyes-v1\\\"}\"}"
+    assert eyes.invoke(mut w,mut s,mut p,pin,ID)
+    assert s.errors==2 && !p.active
+    assert !eyes.invoke(mut w,mut s,mut p,b"{\"id\":\"cmd-5\",\"nodeId\":\"not-this-board\",\"command\":\"gpio.write\",\"paramsJSON\":\"{\\\"pin\\\":8,\\\"level\\\":0,\\\"waveform\\\":\\\"blue-eyes-v1\\\"}\"}",ID)
+    assert !eyes.invoke(mut w,mut s,mut p,b"{\"id\":\"cmd-6\",\"nodeId\":\"7777777777777777777777777777777777777777777777777777777777777777\",\"command\":\"gpio.write\",\"paramsJSON\":\"{\\\"pin\\\":8,\\\"level\\\":0,\\\"waveform\\\":\\\"blue-eyes-v1\\\"}\",\"idempotencyKey\":\"a\\\"b\"}",ID)
+    assert p.runs==1
+}
+test "custom chat timeline, repeated key with distinct id, and status reply" {
+    let w = eyes.Out.new()
+    let s = eyes.Stats.new()
+    let p = eyes.Player.new()
+    let cmd = b"{\"id\":\"seq-1\",\"nodeId\":\"7777777777777777777777777777777777777777777777777777777777777777\",\"command\":\"gpio.write\",\"paramsJSON\":\"{\\\"pin\\\":8,\\\"level\\\":0,\\\"waveform\\\":\\\"blue-eyes-v2\\\",\\\"repeat\\\":2,\\\"frames\\\":\\\"ff000000ff0001F4\\\"}\",\"idempotencyKey\":\"client-1\"}"
+    assert eyes.invoke(mut w,mut s,mut p,cmd,ID)
+    assert p.active && p.runs==1 && p.total==2 && p.holds[0]==500
+    assert eyes.invoke(mut w,mut s,mut p,b"{\"id\":\"seq-2\",\"nodeId\":\"7777777777777777777777777777777777777777777777777777777777777777\",\"command\":\"gpio.write\",\"paramsJSON\":\"{\\\"pin\\\":8,\\\"level\\\":0,\\\"waveform\\\":\\\"blue-eyes-v1\\\"}\",\"idempotencyKey\":\"client-1\"}",ID)
+    assert s.errors==0 && p.runs==1
+    assert eyes.invoke(mut w,mut s,mut p,b"{\"id\":\"cmd-1\",\"nodeId\":\"7777777777777777777777777777777777777777777777777777777777777777\",\"command\":\"device.status\",\"paramsJSON\":\"{}\"}",ID)
+    let msg=w.b[..w.len]
+    assert eyes.valid(msg)
+    let ps=eyes.field(msg,"params")
+    let params=msg[ps.lo..ps.hi]
+    assert eyes.field(params,"ok").raw(params,"true")
+    let data:[u8;1024]=[0;1024]
+    let n=eyes.field(params,"payloadJSON").decode(params,mut data)
+    assert n>0
+    let out=data[..n.to_u64()]
+    assert eyes.valid(out)
+    let led=eyes.field(out,"led")
+    let stat=out[led.lo..led.hi]
+    assert eyes.field(stat,"runs").uint(stat,0)==1
+}
+test "stock decoder byte domain integrated" {
+    for i in 0..256 {
+        let v=eyes.nibble(i.to_u8())
+        if i>=48 && i<=57 { assert v==i.to_u32()-48 }
+        else if i>=65 && i<=70 { assert v==i.to_u32()-55 }
+        else if i>=97 && i<=102 { assert v==i.to_u32()-87 }
+        else { assert v==255 }
+    }
+}

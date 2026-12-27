@@ -1,0 +1,38 @@
+namespace stream.tests
+
+test "measured 34489 byte gateway frame split across TCP reads" {
+    let d=stream.Decoder.new()
+    d.gateway_profile()
+    d.reset()
+    assert d.feed([0x81,0x7e])==2 && d.event==0
+    assert d.feed([0x86])==1 && d.event==0
+    assert d.feed([0xb9])==1 && d.event==0
+    let block:[u8;2048]=[65;2048]
+    for i in 0..16 { assert d.feed(block)==2048 && d.event==0 }
+    // The first 1,701 tail bytes must NOT be accepted as a complete frame.
+    assert d.feed(block[..1701])==1701 && d.event==0 && d.n==34469
+    assert d.feed(block[1701..1721])==20 && d.event==1 && d.n==34489
+    d.consume()
+    assert d.feed([0x81,0x7e,0xc0,0x01])==4 && d.event==255 && d.n==0
+    d.reset()
+    assert d.feed([0x01,0x7e,0xc0,0x00])==4
+    for i in 0..24 { assert d.feed(block)==2048 && d.event==0 }
+    assert d.n==49152 && d.msg[49151]==65
+    assert d.feed([0x89,0])==2 && d.event==9
+    d.consume()
+    assert d.feed([0x80,0])==2 && d.event==1 && d.n==49152
+    d.consume()
+    assert d.feed([0x01,0x01,65,0x80,0x7e,0xc0,0x00])==7 && d.event==255 && d.n==1
+}
+
+test "limit cannot change mid frame or within a continuation" {
+    let d=stream.Decoder.new()
+    assert d.feed([0x81])==1
+    d.gateway_profile()
+    assert d.feed([0x7e,0x86,0xb9])==3 && d.event==255
+    d.reset()
+    assert d.feed([0x01,0])==2 && d.event==0
+    d.gateway_profile()
+    assert d.feed([0x80,0x7e,0x86,0xb9])==4 && d.event==255
+}
+

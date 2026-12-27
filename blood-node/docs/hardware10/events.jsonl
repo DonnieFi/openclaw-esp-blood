@@ -1,0 +1,235 @@
+{"kind": "install", "at": "2026-12-27T17:51:11.320-04:00", "stage": "identity", "result": "begin", "previous": "native05", "build": "native10", "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5"}
+{"kind": "install", "at": "2026-12-27T17:51:11.724-04:00", "stage": "identity", "result": "verified", "previous": "native05", "build": "native10", "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5"}
+{"kind": "install", "at": "2026-12-27T17:51:11.980-04:00", "stage": "before", "result": "begin", "previous": "native05", "build": "native10", "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5"}
+{"kind": "install", "at": "2026-12-27T17:51:13.820-04:00", "stage": "before", "result": "verified", "previous": "native05", "build": "native10", "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5"}
+{"kind": "install", "at": "2026-12-27T17:51:14.078-04:00", "stage": "write", "result": "begin", "previous": "native05", "build": "native10", "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5"}
+{"kind": "install", "at": "2026-12-27T17:51:20.612-04:00", "stage": "write", "result": "verified", "previous": "native05", "build": "native10", "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5"}
+{"kind": "install", "at": "2026-12-27T17:51:20.867-04:00", "stage": "after", "result": "begin", "previous": "native05", "build": "native10", "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5"}
+{"kind": "install", "at": "2026-12-27T17:51:21.777-04:00", "stage": "after", "result": "verified", "previous": "native05", "build": "native10", "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5"}
+{"at": "2026-12-27T17:58:14.667-04:00", "ms": 4496.305, "kind": "observe"}
+{"at": "2026-12-27T17:58:14.954-04:00", "ms": 4782.871, "kind": "attested", "build": "native10", "mode": 2}
+{"at": "2026-12-27T17:58:14.957-04:00", "ms": 4785.923, "kind": "setup_sent", "mode": 2, "bytes": 368, "drain_ms": 2.979}
+{"at": "2026-12-27T17:58:16.669-04:00", "ms": 6498.467, "kind": "counters", "rx": 715, "lines": 17}
+{"at": "2026-12-27T17:58:18.347-04:00", "ms": 8176.498, "kind": "usb", "tag": "sta", "value": 1, "board_ms": 329182}
+{"at": "2026-12-27T17:58:18.350-04:00", "ms": 8178.855, "kind": "usb", "tag": "wifi", "value": 1, "board_ms": 329184}
+{"at": "2026-12-27T17:58:18.546-04:00", "ms": 8374.928, "kind": "usb", "tag": "dhcp", "value": 1, "board_ms": 329381}
+{"at": "2026-12-27T17:58:19.196-04:00", "ms": 9025.468, "kind": "usb", "tag": "syn", "value": 1, "board_ms": 330031}
+{"at": "2026-12-27T17:58:19.206-04:00", "ms": 9035.503, "kind": "usb", "tag": "tcp", "value": 1, "board_ms": 330041}
+{"at": "2026-12-27T17:58:19.214-04:00", "ms": 9043.518, "kind": "usb", "tag": "ws", "value": 1, "board_ms": 330049}
+{"at": "2026-12-27T17:58:19.279-04:00", "ms": 9107.88, "kind": "usb", "tag": "signed", "value": 64, "board_ms": 330114}
+{"at": "2026-12-27T17:58:19.550-04:00", "ms": 9379.494, "kind": "usb", "tag": "ready", "value": 1, "board_ms": 330385}
+{"at": "2026-12-27T17:58:23.350-04:00", "ms": 13179.42, "kind": "usb", "tag": "state", "value": 5, "board_ms": 334185}
+{"at": "2026-12-27T17:58:26.675-04:00", "ms": 16504.786, "kind": "counters", "rx": 1032, "lines": 38}
+{"at": "2026-12-27T17:58:28.350-04:00", "ms": 18179.331, "kind": "usb", "tag": "state", "value": 5, "board_ms": 339185}
+{"at": "2026-12-27T17:58:33.351-04:00", "ms": 23180.246, "kind": "usb", "tag": "state", "value": 5, "board_ms": 344186}
+{"at": "2026-12-27T17:58:36.678-04:00", "ms": 26506.998, "kind": "counters", "rx": 1072, "lines": 42}
+{"kind": "registry", "batch": "inspect10a", "at": "2026-12-27T17:58:37.450-04:00", "role": "node", "commands": ["device.info", "device.status", "gpio.mode", "gpio.read", "gpio.write", "wifi.status"], "paired": true, "device_online": true, "node_online": true, "matched": true, "reserved_address_match": true}
+{"at": "2026-12-27T17:58:37.450-04:00", "kind": "call", "params": {}, "batch": "inspect10a", "seq": 1, "ordinal": 1, "cmd": "device.info"}
+{"at": "2026-12-27T17:58:38.351-04:00", "ms": 28180.187, "kind": "usb", "tag": "state", "value": 5, "board_ms": 349186}
+{"at": "2026-12-27T17:58:39.060-04:00", "ms": 28889.604, "kind": "usb", "tag": "invoke", "value": 1, "board_ms": 349896}
+{"at": "2026-12-27T17:58:39.101-04:00", "kind": "reply", "payload": {"name": "Blue Eyes Blood", "modelIdentifier": "esp32c6", "applicationLanguage": "Blood", "board": "Reil Industrial Blue Eyes", "systemName": "blood-esp", "systemVersion": "39098ca5", "appVersion": "0.1.0"}, "cli_ms": 1650.771, "batch": "inspect10a", "seq": 1, "ordinal": 1, "cmd": "device.info"}
+{"at": "2026-12-27T17:58:39.101-04:00", "kind": "call", "params": {}, "batch": "inspect10a", "seq": 2, "ordinal": 2, "cmd": "device.status"}
+{"at": "2026-12-27T17:58:40.713-04:00", "ms": 30542.52, "kind": "usb", "tag": "invoke", "value": 2, "board_ms": 351549}
+{"at": "2026-12-27T17:58:40.760-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 351548, "sessionAtMs": 330385, "wifiFreeHeap": 203296, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 2, "errors": 0, "rxBytes": 35900, "txBytes": 1508, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 0, "runs": 0, "completed": 0, "buttons": 0, "frames": 0, "faults": 0, "lastDurationMs": 0, "maxSlipMs": 0, "left": 0, "right": 0}}, "cli_ms": 1659.526, "batch": "inspect10a", "seq": 2, "ordinal": 2, "cmd": "device.status"}
+{"at": "2026-12-27T17:58:40.760-04:00", "kind": "call", "params": {}, "batch": "inspect10a", "seq": 3, "ordinal": 3, "cmd": "wifi.status"}
+{"at": "2026-12-27T17:58:42.427-04:00", "ms": 32256.076, "kind": "usb", "tag": "invoke", "value": 3, "board_ms": 353262}
+{"at": "2026-12-27T17:58:42.467-04:00", "kind": "reply", "payload": {"connected": true, "lease_match": true, "mode": "sta"}, "cli_ms": 1706.634, "batch": "inspect10a", "seq": 3, "ordinal": 3, "cmd": "wifi.status"}
+{"kind": "verified", "batch": "inspect10a", "at": "2026-12-27T17:58:42.467-04:00", "calls": 3, "actuations": 0}
+{"at": "2026-12-27T17:58:43.352-04:00", "ms": 33181.134, "kind": "usb", "tag": "state", "value": 5, "board_ms": 354187}
+{"at": "2026-12-27T17:58:46.684-04:00", "ms": 36513.045, "kind": "counters", "rx": 1175, "lines": 52}
+{"at": "2026-12-27T17:58:48.353-04:00", "ms": 38182.054, "kind": "usb", "tag": "state", "value": 5, "board_ms": 359188}
+{"at": "2026-12-27T17:58:53.353-04:00", "ms": 43181.899, "kind": "usb", "tag": "state", "value": 5, "board_ms": 364188}
+{"at": "2026-12-27T17:58:56.690-04:00", "ms": 46519.134, "kind": "counters", "rx": 1215, "lines": 56}
+{"at": "2026-12-27T17:58:58.353-04:00", "ms": 48182.839, "kind": "usb", "tag": "state", "value": 5, "board_ms": 369189}
+{"kind": "registry", "batch": "compare10a", "at": "2026-12-27T17:59:02.879-04:00", "role": "node", "commands": ["device.info", "device.status", "gpio.mode", "gpio.read", "gpio.write", "wifi.status"], "paired": true, "device_online": true, "node_online": true, "matched": true, "reserved_address_match": true}
+{"at": "2026-12-27T17:59:02.879-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 1, "ordinal": 4, "cmd": "device.info"}
+{"at": "2026-12-27T17:59:03.353-04:00", "ms": 53182.789, "kind": "usb", "tag": "state", "value": 5, "board_ms": 374189}
+{"at": "2026-12-27T17:59:04.625-04:00", "ms": 54454.752, "kind": "usb", "tag": "invoke", "value": 4, "board_ms": 375461}
+{"at": "2026-12-27T17:59:04.669-04:00", "kind": "reply", "payload": {"name": "Blue Eyes Blood", "modelIdentifier": "esp32c6", "applicationLanguage": "Blood", "board": "Reil Industrial Blue Eyes", "systemName": "blood-esp", "systemVersion": "39098ca5", "appVersion": "0.1.0"}, "cli_ms": 1789.601, "batch": "compare10a", "seq": 1, "ordinal": 4, "cmd": "device.info"}
+{"at": "2026-12-27T17:59:04.669-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 2, "ordinal": 5, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:06.470-04:00", "ms": 56299.728, "kind": "usb", "tag": "invoke", "value": 5, "board_ms": 377306}
+{"at": "2026-12-27T17:59:06.517-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 377305, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 5, "errors": 0, "rxBytes": 37000, "txBytes": 2998, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 0, "runs": 0, "completed": 0, "buttons": 0, "frames": 0, "faults": 0, "lastDurationMs": 0, "maxSlipMs": 0, "left": 0, "right": 0}}, "cli_ms": 1848.162, "batch": "compare10a", "seq": 2, "ordinal": 5, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:06.518-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 3, "ordinal": 6, "cmd": "wifi.status"}
+{"at": "2026-12-27T17:59:06.697-04:00", "ms": 56526.418, "kind": "counters", "rx": 1297, "lines": 64}
+{"at": "2026-12-27T17:59:08.146-04:00", "ms": 57975.66, "kind": "usb", "tag": "invoke", "value": 6, "board_ms": 378981}
+{"at": "2026-12-27T17:59:08.189-04:00", "kind": "reply", "payload": {"connected": true, "lease_match": true, "mode": "sta"}, "cli_ms": 1671.186, "batch": "compare10a", "seq": 3, "ordinal": 6, "cmd": "wifi.status"}
+{"at": "2026-12-27T17:59:08.189-04:00", "kind": "call", "params": {"pin": 8, "mode": "output"}, "batch": "compare10a", "seq": 4, "ordinal": 7, "cmd": "gpio.mode"}
+{"at": "2026-12-27T17:59:08.354-04:00", "ms": 58183.656, "kind": "usb", "tag": "state", "value": 5, "board_ms": 379190}
+{"at": "2026-12-27T17:59:10.937-04:00", "ms": 60766.663, "kind": "usb", "tag": "invoke", "value": 7, "board_ms": 381772}
+{"at": "2026-12-27T17:59:10.983-04:00", "kind": "reply", "payload": {"pin": 8, "mode": "output", "owner": "rmt"}, "cli_ms": 2793.881, "batch": "compare10a", "seq": 4, "ordinal": 7, "cmd": "gpio.mode"}
+{"at": "2026-12-27T17:59:10.983-04:00", "kind": "call", "params": {"pin": 9, "mode": "input"}, "batch": "compare10a", "seq": 5, "ordinal": 8, "cmd": "gpio.mode"}
+{"at": "2026-12-27T17:59:12.579-04:00", "ms": 62408.588, "kind": "usb", "tag": "invoke", "value": 8, "board_ms": 383415}
+{"at": "2026-12-27T17:59:12.622-04:00", "kind": "reply", "payload": {"pin": 9, "mode": "input", "owner": "boot"}, "cli_ms": 1639.209, "batch": "compare10a", "seq": 5, "ordinal": 8, "cmd": "gpio.mode"}
+{"at": "2026-12-27T17:59:12.622-04:00", "kind": "call", "params": {"pin": 9}, "batch": "compare10a", "seq": 6, "ordinal": 9, "cmd": "gpio.read"}
+{"at": "2026-12-27T17:59:13.355-04:00", "ms": 63183.999, "kind": "usb", "tag": "state", "value": 5, "board_ms": 384190}
+{"at": "2026-12-27T17:59:14.189-04:00", "ms": 64018.564, "kind": "usb", "tag": "invoke", "value": 9, "board_ms": 385024}
+{"at": "2026-12-27T17:59:14.229-04:00", "kind": "reply", "payload": {"pin": 9, "level": 1}, "cli_ms": 1607.226, "batch": "compare10a", "seq": 6, "ordinal": 9, "cmd": "gpio.read"}
+{"at": "2026-12-27T17:59:14.230-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 7, "ordinal": 10, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:15.841-04:00", "ms": 65669.973, "kind": "usb", "tag": "invoke", "value": 10, "board_ms": 386676}
+{"at": "2026-12-27T17:59:15.885-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 386675, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 10, "errors": 0, "rxBytes": 38764, "txBytes": 4778, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 0, "runs": 0, "completed": 0, "buttons": 0, "frames": 0, "faults": 0, "lastDurationMs": 0, "maxSlipMs": 0, "left": 0, "right": 0}}, "cli_ms": 1655.217, "batch": "compare10a", "seq": 7, "ordinal": 10, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:15.885-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 8, "ordinal": 11, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:16.702-04:00", "ms": 66531.293, "kind": "counters", "rx": 1443, "lines": 78}
+{"at": "2026-12-27T17:59:17.496-04:00", "ms": 67324.929, "kind": "usb", "tag": "invoke", "value": 11, "board_ms": 388331}
+{"at": "2026-12-27T17:59:17.540-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 388330, "sessionAtMs": 330385, "wifiFreeHeap": 203296, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 11, "errors": 0, "rxBytes": 39107, "txBytes": 5475, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 0, "runs": 0, "completed": 0, "buttons": 0, "frames": 0, "faults": 0, "lastDurationMs": 0, "maxSlipMs": 0, "left": 0, "right": 0}}, "cli_ms": 1654.554, "batch": "compare10a", "seq": 8, "ordinal": 11, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:17.540-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 9, "ordinal": 12, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:18.356-04:00", "ms": 68184.96, "kind": "usb", "tag": "state", "value": 5, "board_ms": 389191}
+{"at": "2026-12-27T17:59:19.219-04:00", "ms": 69047.917, "kind": "usb", "tag": "invoke", "value": 12, "board_ms": 390054}
+{"at": "2026-12-27T17:59:19.259-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 390053, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 12, "errors": 0, "rxBytes": 39450, "txBytes": 6172, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 0, "runs": 0, "completed": 0, "buttons": 0, "frames": 0, "faults": 0, "lastDurationMs": 0, "maxSlipMs": 0, "left": 0, "right": 0}}, "cli_ms": 1719.525, "batch": "compare10a", "seq": 9, "ordinal": 12, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:19.259-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 10, "ordinal": 13, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:20.888-04:00", "ms": 70716.892, "kind": "usb", "tag": "invoke", "value": 13, "board_ms": 391723}
+{"at": "2026-12-27T17:59:20.930-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 391722, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 13, "errors": 0, "rxBytes": 39798, "txBytes": 6877, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 0, "runs": 0, "completed": 0, "buttons": 0, "frames": 0, "faults": 0, "lastDurationMs": 0, "maxSlipMs": 0, "left": 0, "right": 0}}, "cli_ms": 1670.447, "batch": "compare10a", "seq": 10, "ordinal": 13, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:20.930-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 11, "ordinal": 14, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:22.732-04:00", "ms": 72560.893, "kind": "usb", "tag": "invoke", "value": 14, "board_ms": 393567}
+{"at": "2026-12-27T17:59:22.787-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 393566, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 14, "errors": 0, "rxBytes": 40142, "txBytes": 7574, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 0, "runs": 0, "completed": 0, "buttons": 0, "frames": 0, "faults": 0, "lastDurationMs": 0, "maxSlipMs": 0, "left": 0, "right": 0}}, "cli_ms": 1856.815, "batch": "compare10a", "seq": 11, "ordinal": 14, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:22.787-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 12, "ordinal": 15, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:23.355-04:00", "ms": 73184.838, "kind": "usb", "tag": "state", "value": 5, "board_ms": 394191}
+{"at": "2026-12-27T17:59:24.735-04:00", "ms": 74564.401, "kind": "usb", "tag": "invoke", "value": 15, "board_ms": 395571}
+{"at": "2026-12-27T17:59:24.779-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 395570, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 15, "errors": 0, "rxBytes": 40486, "txBytes": 8271, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 0, "runs": 0, "completed": 0, "buttons": 0, "frames": 0, "faults": 0, "lastDurationMs": 0, "maxSlipMs": 0, "left": 0, "right": 0}}, "cli_ms": 1991.651, "batch": "compare10a", "seq": 12, "ordinal": 15, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:24.779-04:00", "kind": "call", "params": {"pin": 8, "level": 0, "waveform": "blue-eyes-v1"}, "batch": "compare10a", "seq": 13, "ordinal": 16, "cmd": "gpio.write"}
+{"at": "2026-12-27T17:59:26.434-04:00", "ms": 76263.786, "kind": "usb", "tag": "invoke", "value": 16, "board_ms": 397270}
+{"at": "2026-12-27T17:59:26.437-04:00", "ms": 76266.329, "kind": "usb", "tag": "frame", "value": 105553122557952, "board_ms": 397273}
+{"at": "2026-12-27T17:59:26.480-04:00", "kind": "reply", "payload": {"accepted": true, "pin": 8, "waveform": "blue-eyes-v1", "run": 1, "frames": 6}, "cli_ms": 1700.789, "batch": "compare10a", "seq": 13, "ordinal": 16, "cmd": "gpio.write"}
+{"at": "2026-12-27T17:59:26.709-04:00", "ms": 76538.248, "kind": "counters", "rx": 1649, "lines": 96}
+{"at": "2026-12-27T17:59:27.938-04:00", "ms": 77767.353, "kind": "usb", "tag": "frame", "value": 1610612832, "board_ms": 398774}
+{"at": "2026-12-27T17:59:28.355-04:00", "ms": 78184.789, "kind": "usb", "tag": "state", "value": 5, "board_ms": 399191}
+{"at": "2026-12-27T17:59:29.438-04:00", "ms": 79267.324, "kind": "usb", "tag": "frame", "value": 105664785428480, "board_ms": 400274}
+{"at": "2026-12-27T17:59:30.689-04:00", "ms": 80518.33, "kind": "usb", "tag": "frame", "value": 206164728320, "board_ms": 401525}
+{"at": "2026-12-27T17:59:31.939-04:00", "ms": 81768.311, "kind": "usb", "tag": "frame", "value": 105664785428480, "board_ms": 402774}
+{"at": "2026-12-27T17:59:33.190-04:00", "ms": 83019.359, "kind": "usb", "tag": "frame", "value": 206164728320, "board_ms": 404025}
+{"at": "2026-12-27T17:59:33.355-04:00", "ms": 83184.729, "kind": "usb", "tag": "state", "value": 5, "board_ms": 404191}
+{"at": "2026-12-27T17:59:34.440-04:00", "ms": 84269.265, "kind": "usb", "tag": "off", "value": 8006, "board_ms": 405276}
+{"at": "2026-12-27T17:59:34.780-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 14, "ordinal": 17, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:36.425-04:00", "ms": 86254.635, "kind": "usb", "tag": "invoke", "value": 17, "board_ms": 407261}
+{"at": "2026-12-27T17:59:36.471-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 407260, "sessionAtMs": 330385, "wifiFreeHeap": 203296, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 17, "errors": 0, "rxBytes": 41296, "txBytes": 9293, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 2, "runs": 1, "completed": 1, "buttons": 0, "frames": 6, "faults": 0, "lastDurationMs": 8006, "maxSlipMs": 3, "left": 0, "right": 0}}, "cli_ms": 1690.874, "batch": "compare10a", "seq": 14, "ordinal": 17, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:36.471-04:00", "kind": "call", "params": {"pin": 8, "level": 0, "waveform": "blue-eyes-v2", "frames": "00606060006000fa600060006060015e", "repeat": 2}, "batch": "compare10a", "seq": 15, "ordinal": 18, "cmd": "gpio.write"}
+{"at": "2026-12-27T17:59:36.713-04:00", "ms": 86542.082, "kind": "counters", "rx": 1891, "lines": 114}
+{"at": "2026-12-27T17:59:38.245-04:00", "ms": 88074.201, "kind": "usb", "tag": "invoke", "value": 18, "board_ms": 409080}
+{"at": "2026-12-27T17:59:38.247-04:00", "ms": 88076.558, "kind": "usb", "tag": "frame", "value": 413933764704, "board_ms": 409083}
+{"at": "2026-12-27T17:59:38.295-04:00", "kind": "reply", "payload": {"accepted": true, "pin": 8, "waveform": "blue-eyes-v2", "run": 2, "frames": 4}, "cli_ms": 1824.384, "batch": "compare10a", "seq": 15, "ordinal": 18, "cmd": "gpio.write"}
+{"at": "2026-12-27T17:59:38.356-04:00", "ms": 88185.627, "kind": "usb", "tag": "state", "value": 5, "board_ms": 409192}
+{"at": "2026-12-27T17:59:38.497-04:00", "ms": 88326.61, "kind": "usb", "tag": "frame", "value": 105554726903904, "board_ms": 409332}
+{"at": "2026-12-27T17:59:38.848-04:00", "ms": 88677.638, "kind": "usb", "tag": "frame", "value": 413933764704, "board_ms": 409684}
+{"at": "2026-12-27T17:59:39.098-04:00", "ms": 88927.603, "kind": "usb", "tag": "frame", "value": 105554726903904, "board_ms": 409933}
+{"at": "2026-12-27T17:59:39.449-04:00", "ms": 89278.601, "kind": "usb", "tag": "off", "value": 1205, "board_ms": 410284}
+{"at": "2026-12-27T17:59:39.796-04:00", "kind": "call", "params": {}, "batch": "compare10a", "seq": 16, "ordinal": 19, "cmd": "device.status"}
+{"at": "2026-12-27T17:59:41.677-04:00", "ms": 91506.131, "kind": "usb", "tag": "invoke", "value": 19, "board_ms": 412512}
+{"at": "2026-12-27T17:59:41.728-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 412511, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 19, "errors": 0, "rxBytes": 42097, "txBytes": 10320, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 3, "runs": 2, "completed": 2, "buttons": 0, "frames": 10, "faults": 0, "lastDurationMs": 1205, "maxSlipMs": 3, "left": 0, "right": 0}}, "cli_ms": 1932.678, "batch": "compare10a", "seq": 16, "ordinal": 19, "cmd": "device.status"}
+{"kind": "verified", "batch": "compare10a", "at": "2026-12-27T17:59:41.729-04:00", "calls": 16, "actuations": 2}
+{"at": "2026-12-27T17:59:43.357-04:00", "ms": 93186.091, "kind": "usb", "tag": "state", "value": 5, "board_ms": 414192}
+{"at": "2026-12-27T17:59:46.727-04:00", "ms": 96555.947, "kind": "counters", "rx": 2126, "lines": 132}
+{"at": "2026-12-27T17:59:48.358-04:00", "ms": 98187.006, "kind": "usb", "tag": "state", "value": 5, "board_ms": 419193}
+{"at": "2026-12-27T17:59:53.359-04:00", "ms": 103187.947, "kind": "usb", "tag": "state", "value": 5, "board_ms": 424194}
+{"at": "2026-12-27T17:59:56.728-04:00", "ms": 106556.931, "kind": "counters", "rx": 2166, "lines": 136}
+{"at": "2026-12-27T17:59:58.360-04:00", "ms": 108188.882, "kind": "usb", "tag": "state", "value": 5, "board_ms": 429195}
+{"at": "2026-12-27T18:00:03.359-04:00", "ms": 113188.775, "kind": "usb", "tag": "state", "value": 5, "board_ms": 434195}
+{"at": "2026-12-27T18:00:06.742-04:00", "ms": 116571.211, "kind": "counters", "rx": 2206, "lines": 140}
+{"at": "2026-12-27T18:00:08.360-04:00", "ms": 118189.713, "kind": "usb", "tag": "state", "value": 5, "board_ms": 439196}
+{"at": "2026-12-27T18:00:13.360-04:00", "ms": 123189.617, "kind": "usb", "tag": "state", "value": 5, "board_ms": 444196}
+{"at": "2026-12-27T18:00:16.745-04:00", "ms": 126574.233, "kind": "counters", "rx": 2246, "lines": 144}
+{"at": "2026-12-27T18:00:18.361-04:00", "ms": 128190.595, "kind": "usb", "tag": "state", "value": 5, "board_ms": 449197}
+{"at": "2026-12-27T18:00:23.361-04:00", "ms": 133190.551, "kind": "usb", "tag": "state", "value": 5, "board_ms": 454197}
+{"at": "2026-12-27T18:00:26.749-04:00", "ms": 136578.829, "kind": "counters", "rx": 2286, "lines": 148}
+{"at": "2026-12-27T18:00:28.361-04:00", "ms": 138190.403, "kind": "usb", "tag": "state", "value": 5, "board_ms": 459197}
+{"at": "2026-12-27T18:00:33.362-04:00", "ms": 143191.729, "kind": "usb", "tag": "state", "value": 5, "board_ms": 464198}
+{"at": "2026-12-27T18:00:34.936-04:00", "ms": 144765.697, "kind": "usb", "tag": "button", "value": 1, "board_ms": 465772}
+{"at": "2026-12-27T18:00:34.937-04:00", "ms": 144766.252, "kind": "usb", "tag": "frame", "value": 105553122557952, "board_ms": 465773}
+{"at": "2026-12-27T18:00:36.437-04:00", "ms": 146266.278, "kind": "usb", "tag": "frame", "value": 1610612832, "board_ms": 467273}
+{"at": "2026-12-27T18:00:36.754-04:00", "ms": 146583.642, "kind": "counters", "rx": 2410, "lines": 158}
+{"at": "2026-12-27T18:00:37.937-04:00", "ms": 147766.272, "kind": "usb", "tag": "frame", "value": 105664785428480, "board_ms": 468773}
+{"at": "2026-12-27T18:00:38.363-04:00", "ms": 148192.648, "kind": "usb", "tag": "state", "value": 5, "board_ms": 469199}
+{"at": "2026-12-27T18:00:39.188-04:00", "ms": 149017.256, "kind": "usb", "tag": "frame", "value": 206164728320, "board_ms": 470024}
+{"at": "2026-12-27T18:00:40.439-04:00", "ms": 150268.274, "kind": "usb", "tag": "frame", "value": 105664785428480, "board_ms": 471275}
+{"at": "2026-12-27T18:00:41.690-04:00", "ms": 151519.243, "kind": "usb", "tag": "frame", "value": 206164728320, "board_ms": 472526}
+{"at": "2026-12-27T18:00:42.941-04:00", "ms": 152770.234, "kind": "usb", "tag": "off", "value": 8004, "board_ms": 473777}
+{"at": "2026-12-27T18:00:43.363-04:00", "ms": 153192.617, "kind": "usb", "tag": "state", "value": 5, "board_ms": 474199}
+{"at": "2026-12-27T18:00:46.760-04:00", "ms": 156588.999, "kind": "counters", "rx": 2601, "lines": 172}
+{"at": "2026-12-27T18:00:48.364-04:00", "ms": 158193.51, "kind": "usb", "tag": "state", "value": 5, "board_ms": 479200}
+{"at": "2026-12-27T18:00:53.365-04:00", "ms": 163194.495, "kind": "usb", "tag": "state", "value": 5, "board_ms": 484201}
+{"at": "2026-12-27T18:00:56.761-04:00", "ms": 166590.489, "kind": "counters", "rx": 2641, "lines": 176}
+{"at": "2026-12-27T18:00:58.365-04:00", "ms": 168194.356, "kind": "usb", "tag": "state", "value": 5, "board_ms": 489201}
+{"kind": "registry", "batch": "afterbutton10a", "at": "2026-12-27T18:01:01.310-04:00", "role": "node", "commands": ["device.info", "device.status", "gpio.mode", "gpio.read", "gpio.write", "wifi.status"], "paired": true, "device_online": true, "node_online": true, "matched": true, "reserved_address_match": true}
+{"at": "2026-12-27T18:01:01.310-04:00", "kind": "call", "params": {}, "batch": "afterbutton10a", "seq": 1, "ordinal": 20, "cmd": "device.info"}
+{"at": "2026-12-27T18:01:02.925-04:00", "ms": 172754.308, "kind": "usb", "tag": "invoke", "value": 20, "board_ms": 493761}
+{"at": "2026-12-27T18:01:02.968-04:00", "kind": "reply", "payload": {"name": "Blue Eyes Blood", "modelIdentifier": "esp32c6", "applicationLanguage": "Blood", "board": "Reil Industrial Blue Eyes", "systemName": "blood-esp", "systemVersion": "39098ca5", "appVersion": "0.1.0"}, "cli_ms": 1657.952, "batch": "afterbutton10a", "seq": 1, "ordinal": 20, "cmd": "device.info"}
+{"at": "2026-12-27T18:01:02.968-04:00", "kind": "call", "params": {}, "batch": "afterbutton10a", "seq": 2, "ordinal": 21, "cmd": "device.status"}
+{"at": "2026-12-27T18:01:03.366-04:00", "ms": 173195.849, "kind": "usb", "tag": "state", "value": 5, "board_ms": 494202}
+{"at": "2026-12-27T18:01:04.555-04:00", "ms": 174384.836, "kind": "usb", "tag": "invoke", "value": 21, "board_ms": 495391}
+{"at": "2026-12-27T18:01:04.595-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 495390, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 21, "errors": 0, "rxBytes": 43027, "txBytes": 11568, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 1, "runs": 3, "completed": 3, "buttons": 1, "frames": 16, "faults": 0, "lastDurationMs": 8004, "maxSlipMs": 1, "left": 0, "right": 0}}, "cli_ms": 1626.746, "batch": "afterbutton10a", "seq": 2, "ordinal": 21, "cmd": "device.status"}
+{"at": "2026-12-27T18:01:04.595-04:00", "kind": "call", "params": {}, "batch": "afterbutton10a", "seq": 3, "ordinal": 22, "cmd": "wifi.status"}
+{"at": "2026-12-27T18:01:06.348-04:00", "ms": 176177.225, "kind": "usb", "tag": "invoke", "value": 22, "board_ms": 497184}
+{"at": "2026-12-27T18:01:06.392-04:00", "kind": "reply", "payload": {"connected": true, "lease_match": true, "mode": "sta"}, "cli_ms": 1797.129, "batch": "afterbutton10a", "seq": 3, "ordinal": 22, "cmd": "wifi.status"}
+{"kind": "verified", "batch": "afterbutton10a", "at": "2026-12-27T18:01:06.392-04:00", "calls": 3, "actuations": 0}
+{"at": "2026-12-27T18:01:06.775-04:00", "ms": 176604.731, "kind": "counters", "rx": 2747, "lines": 186}
+{"at": "2026-12-27T18:01:08.366-04:00", "ms": 178195.775, "kind": "usb", "tag": "state", "value": 5, "board_ms": 499202}
+{"at": "2026-12-27T18:01:13.366-04:00", "ms": 183195.722, "kind": "usb", "tag": "state", "value": 5, "board_ms": 504202}
+{"at": "2026-12-27T18:01:16.778-04:00", "ms": 186607.549, "kind": "counters", "rx": 2787, "lines": 190}
+{"at": "2026-12-27T18:01:18.366-04:00", "ms": 188195.638, "kind": "usb", "tag": "state", "value": 5, "board_ms": 509202}
+{"at": "2026-12-27T18:01:23.366-04:00", "ms": 193195.525, "kind": "usb", "tag": "state", "value": 5, "board_ms": 514202}
+{"at": "2026-12-27T18:01:26.792-04:00", "ms": 196621.743, "kind": "counters", "rx": 2827, "lines": 194}
+{"at": "2026-12-27T18:01:28.367-04:00", "ms": 198196.454, "kind": "usb", "tag": "state", "value": 5, "board_ms": 519203}
+{"at": "2026-12-27T18:01:33.368-04:00", "ms": 203197.38, "kind": "usb", "tag": "state", "value": 5, "board_ms": 524204}
+{"at": "2026-12-27T18:01:36.796-04:00", "ms": 206624.996, "kind": "counters", "rx": 2867, "lines": 198}
+{"at": "2026-12-27T18:01:38.369-04:00", "ms": 208198.309, "kind": "usb", "tag": "state", "value": 5, "board_ms": 529205}
+{"at": "2026-12-27T18:01:43.370-04:00", "ms": 213199.258, "kind": "usb", "tag": "state", "value": 5, "board_ms": 534206}
+{"at": "2026-12-27T18:01:46.799-04:00", "ms": 216627.897, "kind": "counters", "rx": 2907, "lines": 202}
+{"at": "2026-12-27T18:01:48.370-04:00", "ms": 218199.575, "kind": "usb", "tag": "state", "value": 5, "board_ms": 539206}
+{"at": "2026-12-27T18:01:53.371-04:00", "ms": 223200.504, "kind": "usb", "tag": "state", "value": 5, "board_ms": 544207}
+{"at": "2026-12-27T18:01:54.467-04:00", "ms": 224296.501, "kind": "usb", "tag": "button", "value": 2, "board_ms": 545303}
+{"at": "2026-12-27T18:01:54.468-04:00", "ms": 224297.03, "kind": "usb", "tag": "frame", "value": 105553122557952, "board_ms": 545304}
+{"at": "2026-12-27T18:01:55.968-04:00", "ms": 225797.091, "kind": "usb", "tag": "frame", "value": 1610612832, "board_ms": 546804}
+{"at": "2026-12-27T18:01:56.813-04:00", "ms": 226642.806, "kind": "counters", "rx": 3031, "lines": 212}
+{"at": "2026-12-27T18:01:57.469-04:00", "ms": 227298.057, "kind": "usb", "tag": "frame", "value": 105664785428480, "board_ms": 548304}
+{"at": "2026-12-27T18:01:58.371-04:00", "ms": 228200.426, "kind": "usb", "tag": "state", "value": 5, "board_ms": 549207}
+{"at": "2026-12-27T18:01:58.719-04:00", "ms": 228548.001, "kind": "usb", "tag": "frame", "value": 206164728320, "board_ms": 549554}
+{"at": "2026-12-27T18:01:59.970-04:00", "ms": 229799.02, "kind": "usb", "tag": "frame", "value": 105664785428480, "board_ms": 550806}
+{"at": "2026-12-27T18:02:01.220-04:00", "ms": 231048.999, "kind": "usb", "tag": "frame", "value": 206164728320, "board_ms": 552056}
+{"at": "2026-12-27T18:02:02.471-04:00", "ms": 232299.97, "kind": "usb", "tag": "off", "value": 8003, "board_ms": 553306}
+{"at": "2026-12-27T18:02:03.372-04:00", "ms": 233201.411, "kind": "usb", "tag": "state", "value": 5, "board_ms": 554208}
+{"at": "2026-12-27T18:02:06.815-04:00", "ms": 236643.997, "kind": "counters", "rx": 3222, "lines": 226}
+{"at": "2026-12-27T18:02:08.373-04:00", "ms": 238202.282, "kind": "usb", "tag": "state", "value": 5, "board_ms": 559209}
+{"at": "2026-12-27T18:02:13.374-04:00", "ms": 243203.208, "kind": "usb", "tag": "state", "value": 5, "board_ms": 564210}
+{"at": "2026-12-27T18:02:16.817-04:00", "ms": 246645.972, "kind": "counters", "rx": 3262, "lines": 230}
+{"at": "2026-12-27T18:02:18.374-04:00", "ms": 248203.122, "kind": "usb", "tag": "state", "value": 5, "board_ms": 569210}
+{"at": "2026-12-27T18:02:23.374-04:00", "ms": 253203.663, "kind": "usb", "tag": "state", "value": 5, "board_ms": 574210}
+{"at": "2026-12-27T18:02:26.819-04:00", "ms": 256648.38, "kind": "counters", "rx": 3302, "lines": 234}
+{"at": "2026-12-27T18:02:28.374-04:00", "ms": 258203.638, "kind": "usb", "tag": "state", "value": 5, "board_ms": 579210}
+{"at": "2026-12-27T18:02:33.374-04:00", "ms": 263203.539, "kind": "usb", "tag": "state", "value": 5, "board_ms": 584210}
+{"at": "2026-12-27T18:02:36.832-04:00", "ms": 266661.237, "kind": "counters", "rx": 3342, "lines": 238}
+{"at": "2026-12-27T18:02:38.374-04:00", "ms": 268203.42, "kind": "usb", "tag": "state", "value": 5, "board_ms": 589210}
+{"at": "2026-12-27T18:02:43.375-04:00", "ms": 273204.349, "kind": "usb", "tag": "state", "value": 5, "board_ms": 594211}
+{"at": "2026-12-27T18:02:46.833-04:00", "ms": 276662.866, "kind": "counters", "rx": 3382, "lines": 242}
+{"at": "2026-12-27T18:02:48.376-04:00", "ms": 278205.278, "kind": "usb", "tag": "state", "value": 5, "board_ms": 599212}
+{"at": "2026-12-27T18:02:53.376-04:00", "ms": 283205.279, "kind": "usb", "tag": "state", "value": 5, "board_ms": 604212}
+{"at": "2026-12-27T18:02:56.840-04:00", "ms": 286669.647, "kind": "counters", "rx": 3422, "lines": 246}
+{"at": "2026-12-27T18:02:58.377-04:00", "ms": 288206.165, "kind": "usb", "tag": "state", "value": 5, "board_ms": 609213}
+{"at": "2026-12-27T18:03:03.378-04:00", "ms": 293207.077, "kind": "usb", "tag": "state", "value": 5, "board_ms": 614214}
+{"at": "2026-12-27T18:03:06.853-04:00", "ms": 296682.121, "kind": "counters", "rx": 3462, "lines": 250}
+{"at": "2026-12-27T18:03:08.378-04:00", "ms": 298207.437, "kind": "usb", "tag": "state", "value": 5, "board_ms": 619214}
+{"at": "2026-12-27T18:03:13.378-04:00", "ms": 303207.372, "kind": "usb", "tag": "state", "value": 5, "board_ms": 624214}
+{"at": "2026-12-27T18:03:16.853-04:00", "ms": 306682.442, "kind": "counters", "rx": 3502, "lines": 254}
+{"at": "2026-12-27T18:03:18.378-04:00", "ms": 308207.311, "kind": "usb", "tag": "state", "value": 5, "board_ms": 629214}
+{"at": "2026-12-27T18:03:23.379-04:00", "ms": 313208.18, "kind": "usb", "tag": "state", "value": 5, "board_ms": 634215}
+{"at": "2026-12-27T18:03:26.856-04:00", "ms": 316685.224, "kind": "counters", "rx": 3542, "lines": 258}
+{"at": "2026-12-27T18:03:28.380-04:00", "ms": 318209.159, "kind": "usb", "tag": "state", "value": 5, "board_ms": 639216}
+{"at": "2026-12-27T18:03:33.380-04:00", "ms": 323211.687, "kind": "usb", "tag": "state", "value": 5, "board_ms": 644216}
+{"at": "2026-12-27T18:03:36.861-04:00", "ms": 326690.369, "kind": "counters", "rx": 3582, "lines": 262}
+{"at": "2026-12-27T18:03:38.381-04:00", "ms": 328210.559, "kind": "usb", "tag": "state", "value": 5, "board_ms": 649217}
+{"at": "2026-12-27T18:03:43.381-04:00", "ms": 333210.484, "kind": "usb", "tag": "state", "value": 5, "board_ms": 654217}
+{"at": "2026-12-27T18:03:46.867-04:00", "ms": 336696.002, "kind": "counters", "rx": 3622, "lines": 266}
+{"at": "2026-12-27T18:03:48.382-04:00", "ms": 338211.407, "kind": "usb", "tag": "state", "value": 5, "board_ms": 659218}
+{"at": "2026-12-27T18:03:53.382-04:00", "ms": 343211.358, "kind": "usb", "tag": "state", "value": 5, "board_ms": 664218}
+{"at": "2026-12-27T18:03:56.872-04:00", "ms": 346701.774, "kind": "counters", "rx": 3662, "lines": 270}
+{"at": "2026-12-27T18:03:58.383-04:00", "ms": 348212.262, "kind": "usb", "tag": "state", "value": 5, "board_ms": 669219}
+{"at": "2026-12-27T18:04:03.384-04:00", "ms": 353213.198, "kind": "usb", "tag": "state", "value": 5, "board_ms": 674220}
+{"at": "2026-12-27T18:04:06.882-04:00", "ms": 356710.912, "kind": "counters", "rx": 3702, "lines": 274}
+{"at": "2026-12-27T18:04:08.385-04:00", "ms": 358214.137, "kind": "usb", "tag": "state", "value": 5, "board_ms": 679221}
+{"at": "2026-12-27T18:04:13.386-04:00", "ms": 363215.063, "kind": "usb", "tag": "state", "value": 5, "board_ms": 684222}
+{"at": "2026-12-27T18:04:14.679-04:00", "ms": 364508.324, "kind": "end", "setup": true, "ready": true, "rx": 3742, "lines": 278}
+{"kind": "registry", "batch": "aftervideo10a", "at": "2026-12-27T18:04:29.317-04:00", "role": "node", "commands": ["device.info", "device.status", "gpio.mode", "gpio.read", "gpio.write", "wifi.status"], "paired": true, "device_online": true, "node_online": true, "matched": true, "reserved_address_match": true}
+{"at": "2026-12-27T18:04:29.317-04:00", "kind": "call", "params": {}, "batch": "aftervideo10a", "seq": 1, "ordinal": 23, "cmd": "device.info"}
+{"at": "2026-12-27T18:04:30.953-04:00", "kind": "reply", "payload": {"name": "Blue Eyes Blood", "modelIdentifier": "esp32c6", "applicationLanguage": "Blood", "board": "Reil Industrial Blue Eyes", "systemName": "blood-esp", "systemVersion": "39098ca5", "appVersion": "0.1.0"}, "cli_ms": 1635.642, "batch": "aftervideo10a", "seq": 1, "ordinal": 23, "cmd": "device.info"}
+{"at": "2026-12-27T18:04:30.953-04:00", "kind": "call", "params": {}, "batch": "aftervideo10a", "seq": 2, "ordinal": 24, "cmd": "device.status"}
+{"at": "2026-12-27T18:04:32.696-04:00", "kind": "reply", "payload": {"firmware": "blue-eyes-blood/0.1.0", "sessionSaved": true, "uptimeMs": 703478, "sessionAtMs": 330385, "wifiFreeHeap": 203568, "bloodHeapAllocs": 0, "reconnects": 0, "sessions": 1, "invocations": 24, "errors": 0, "rxBytes": 44626, "txBytes": 13181, "signMs": 64, "helloBytes": 34513, "maxLoopGapMs": 77, "led": {"active": false, "source": 1, "runs": 4, "completed": 4, "buttons": 2, "frames": 22, "faults": 0, "lastDurationMs": 8003, "maxSlipMs": 1, "left": 0, "right": 0}}, "cli_ms": 1743.014, "batch": "aftervideo10a", "seq": 2, "ordinal": 24, "cmd": "device.status"}
+{"at": "2026-12-27T18:04:32.696-04:00", "kind": "call", "params": {}, "batch": "aftervideo10a", "seq": 3, "ordinal": 25, "cmd": "wifi.status"}
+{"at": "2026-12-27T18:04:34.376-04:00", "kind": "reply", "payload": {"connected": true, "lease_match": true, "mode": "sta"}, "cli_ms": 1680.036, "batch": "aftervideo10a", "seq": 3, "ordinal": 25, "cmd": "wifi.status"}
+{"kind": "verified", "batch": "aftervideo10a", "at": "2026-12-27T18:04:34.376-04:00", "calls": 3, "actuations": 0}

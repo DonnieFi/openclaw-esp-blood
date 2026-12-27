@@ -1,0 +1,198 @@
+namespace eyes
+
+// No allocations or global arena. Views are half-open offsets in the caller's bytes.
+// The command profile accepts literal ASCII object keys. String values may be escaped.
+@derive(Copy, Eq)
+pub struct Span {
+    pub lo: u64
+    pub hi: u64
+}
+
+pub fn Span.empty(s: Span) -> bool { s.lo >= s.hi }
+priv fn miss() -> Span { Span { lo: 0, hi: 0 } }
+pub fn same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+pub fn Span.is_text(s: Span, doc: [u8], expected: [u8]) -> bool {
+    if s.hi > doc.len() || s.hi < s.lo + 2 { return false }
+    doc[s.lo] == 34 && doc[s.hi-1] == 34 && same(doc[s.lo+1..s.hi-1], expected)
+}
+
+priv fn spaces(src: [u8], pos: u64) -> u64 {
+    let i = pos
+    while i < src.len() {
+        let c = src[i]
+        if c != 32 && c != 9 && c != 10 && c != 13 { break }
+        i += 1
+    }
+    i
+}
+
+pub fn nibble(c: u8) -> u32 {
+    let signed = stock_hex(c.to_i64())
+    if signed<0 { return 255 }
+    signed.to_u32()
+}
+
+priv fn quote_end(src: [u8], at: u64, key: bool) -> u64 {
+    if at >= src.len() || src[at] != 34 { return 0 }
+    let i = at + 1
+    while i < src.len() {
+        let c = src[i]
+        i += 1
+        if c == 34 { return i }
+        if c < 32 { return 0 }
+        if c == 92 {
+            if i >= src.len() || key { return 0 }
+            let e = src[i]
+            i += 1
+            if e == 117 {
+                if i + 4 > src.len() { return 0 }
+                for j in i..i+4 { if nibble(src[j]) > 15 { return 0 } }
+                i += 4
+            } else if e != 34 && e != 92 && e != 47 && e != 98 && e != 102 && e != 110 && e != 114 && e != 116 { return 0 }
+        }
+    }
+    0
+}
+
+priv fn is_dec(c: u8) -> bool { c >= 48 && c <= 57 }
+priv fn digits(src: [u8], at: u64) -> u64 {
+    let i = at
+    while i < src.len() && is_dec(src[i]) { i += 1 }
+    if i > at { i } else { 0 }
+}
+
+priv fn scalar(src: [u8], pos: u64) -> u64 {
+    let n = src.len()
+    if pos + 4 <= n {
+        if same(src[pos..pos+4], b"null") || same(src[pos..pos+4], b"true") { return pos+4 }
+        if pos+5 <= n && same(src[pos..pos+5], b"false") { return pos+5 }
+    }
+    let i = pos
+    if i < n && src[i] == 45 { i += 1 }
+    if i >= n { return 0 }
+    if src[i] == 48 { i += 1 } else {
+        i = digits(src, i)
+        if i == 0 { return 0 }
+    }
+    if i < n && src[i] == 46 {
+        i = digits(src, i+1)
+        if i == 0 { return 0 }
+    }
+    if i < n && (src[i] == 69 || src[i] == 101) {
+        i += 1
+        if i < n && (src[i] == 43 || src[i] == 45) { i += 1 }
+        i = digits(src, i)
+    }
+    i
+}
+
+// Validate nested data; field() below detects repetitions of keys we consume.
+priv fn end_value(src: [u8], start: u64, depth: u32) -> u64 {
+    let n = src.len()
+    if start >= n || depth > 24 { return 0 }
+    let c = src[start]
+    if c == 34 { return quote_end(src, start, false) }
+    if c != 123 && c != 91 { return scalar(src,start) }
+    let close: u8 = if c == 123 { 125 } else { 93 }
+    let i = spaces(src,start+1)
+    if i < n && src[i] == close { return i+1 }
+    while i < n {
+        if c == 123 {
+            let k = quote_end(src,i,true)
+            if k == 0 { return 0 }
+            i = spaces(src,k)
+            if i >= n || src[i] != 58 { return 0 }
+            i = spaces(src,i+1)
+        }
+        let e = end_value(src,i,depth+1)
+        if e == 0 { return 0 }
+        i = spaces(src,e)
+        if i >= n { return 0 }
+        if src[i] == close { return i+1 }
+        if src[i] != 44 { return 0 }
+        i = spaces(src,i+1)
+    }
+    0
+}
+
+pub fn valid(src: [u8]) -> bool {
+    let e = end_value(src, spaces(src,0),0)
+    e != 0 && spaces(src,e) == src.len()
+}
+
+// Only operate on an already validated object. No substring search in nested data.
+pub fn field(src: [u8], name: [u8]) -> Span {
+    let n = src.len()
+    let i = spaces(src,0)
+    if i >= n || src[i] != 123 { return miss() }
+    i = spaces(src,i+1)
+    let found = miss()
+    while i < n && src[i] != 125 {
+        let k = quote_end(src,i,true)
+        if k <= i+1 { return miss() }
+        let wanted = same(src[i+1..k-1],name)
+        i = spaces(src,k)
+        if i >= n || src[i] != 58 { return miss() }
+        i = spaces(src,i+1)
+        let e = end_value(src,i,1)
+        if e == 0 { return miss() }
+        if wanted {
+            if !found.empty() { return miss() }
+            found = Span { lo: i, hi: e }
+        }
+        i = spaces(src,e)
+        if i < n && src[i] == 125 { return found }
+        if i >= n || src[i] != 44 { return miss() }
+        i = spaces(src,i+1)
+    }
+    found
+}
+
+pub fn Span.uint(s: Span, src: [u8], fallback: u64) -> u64 {
+    if s.hi > src.len() || s.empty() || s.hi-s.lo > 19 { return fallback }
+    let v: u64 = 0
+    for i in s.lo..s.hi {
+        let c = src[i]
+        if !is_dec(c) { return fallback }
+        v = v * 10 + (c-48).to_u64()
+    }
+    v
+}
+
+// Decode the ASCII token / nested paramsJSON profile only. Non-ASCII escapes,
+// embedded NUL or overlong values are rejected rather than truncated.
+pub fn Span.decode(s: Span, src: [u8], mut dst: [u8]) -> i32 {
+    if s.hi > src.len() || s.hi < s.lo+2 || src[s.lo]!=34 || src[s.hi-1]!=34 { return -1 }
+    let i = s.lo+1
+    let j: u64 = 0
+    while i < s.hi-1 {
+        if j >= dst.len() { return -1 }
+        let c = src[i]
+        i += 1
+        if c == 92 {
+            if i >= s.hi-1 { return -1 }
+            c = src[i]
+            i += 1
+            if c == 117 {
+                if i+4 > s.hi-1 || src[i]!=48 || src[i+1]!=48 { return -1 }
+                let a = nibble(src[i+2])
+                let b = nibble(src[i+3])
+                if a > 7 || b > 15 { return -1 }
+                c = (a*16 + b).to_u8()
+                i += 4
+            } else if c == 110 { c = 10 }
+            else if c == 114 { c = 13 }
+            else if c == 116 { c = 9 }
+            else if c != 92 && c != 47 && c != 34 { return -1 }
+        }
+        if c == 0 || c > 126 { return -1 }
+        dst[j] = c
+        j += 1
+    }
+    j.to_i32()
+}
+

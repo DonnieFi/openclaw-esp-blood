@@ -1,0 +1,63 @@
+test "active open client handshake retry and close" {
+    provide { MockFrameDev } {
+        let stack = blood_net.NetStack.new(SRV_MAC, SRV_IP, 0)
+        let pkt: [u8; 1536] = [0u8; 1536]
+        let empty: [u8; 1] = [0u8; 1]
+        assert !stack.dial(CLI1_IP, 8080, 45000, 100)
+        assert MockCtrl.pop_tx(mut pkt) == 42
+        stack.arp.learn(CLI1_IP, CLI1_MAC, 1000)
+        assert stack.dial(CLI1_IP, 8080, 45000, 100)
+        assert stack.conn_state(0) == .SynSent
+        let n = MockCtrl.pop_tx(mut pkt)
+        let .Some(ip) = blood_net.parse_ipv4(pkt, n.to_u64()) else { assert false; return }
+        let .Some(syn) = blood_net.parse_tcp(pkt, ip) else { assert false; return }
+        assert syn.flags == blood_net.TCP_SYN && syn.seq == 100
+        MockCtrl.advance_ms(121)
+        let _ = stack.poll()
+        let n2 = MockCtrl.pop_tx(mut pkt)
+        let .Some(ip2) = blood_net.parse_ipv4(pkt, n2.to_u64()) else { assert false; return }
+        let .Some(retry) = blood_net.parse_tcp(pkt, ip2) else { assert false; return }
+        assert retry.flags == blood_net.TCP_SYN && retry.seq == 100
+        let bad = build_client_tcp(mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP, 8080, 45000, 500, 102, blood_net.TCP_SYN | blood_net.TCP_ACK, 8192, false, 0, empty, 0, 0)
+        assert MockCtrl.push_rx(pkt, bad)
+        let _ = stack.poll()
+        assert stack.conn_state(0) == .SynSent
+        let good = build_client_tcp(mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP, 8080, 45000, 500, 101, blood_net.TCP_SYN | blood_net.TCP_ACK, 8192, false, 0, empty, 0, 0)
+        assert MockCtrl.push_rx(pkt, good)
+        let _ = stack.poll()
+        assert stack.conn_state(0) == .Established
+        let n3 = MockCtrl.pop_tx(mut pkt)
+        let .Some(ip3) = blood_net.parse_ipv4(pkt, n3.to_u64()) else { assert false; return }
+        let .Some(ack) = blood_net.parse_tcp(pkt, ip3) else { assert false; return }
+        assert ack.flags == blood_net.TCP_ACK && ack.seq == 101 && ack.ack == 501
+        stack.close_conn(0)
+        let _ = stack.poll()
+        assert stack.conn_state(0) == .FinWait1
+        let n4 = MockCtrl.pop_tx(mut pkt)
+        let .Some(ip4) = blood_net.parse_ipv4(pkt, n4.to_u64()) else { assert false; return }
+        let .Some(fin) = blood_net.parse_tcp(pkt, ip4) else { assert false; return }
+        assert fin.flags == (blood_net.TCP_FIN | blood_net.TCP_ACK)
+        let response = build_client_tcp(mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP, 8080, 45000, 501, 102, blood_net.TCP_FIN | blood_net.TCP_ACK, 8192, false, 0, empty, 0, 0)
+        assert MockCtrl.push_rx(pkt, response)
+        let _ = stack.poll()
+        assert stack.conn_state(0) == .TimeWait
+    }
+}
+
+test "active open client timeout and disabled listen" {
+    provide { MockFrameDev } {
+        let stack = blood_net.NetStack.new(SRV_MAC, SRV_IP, 0)
+        let pkt: [u8; 1536] = [0u8; 1536]
+        let empty: [u8; 1] = [0u8; 1]
+        let inbound = build_client_tcp(mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP, 8080, 0, 500, 0, blood_net.TCP_SYN, 8192, false, 0, empty, 0, 0)
+        assert MockCtrl.push_rx(pkt, inbound)
+        let _ = stack.poll()
+        assert stack.conn_state(0) == .Closed
+        MockCtrl.clear_tx()
+        stack.arp.learn(CLI1_IP, CLI1_MAC, 1000)
+        assert stack.dial(CLI1_IP, 8080, 45000, 100)
+        MockCtrl.advance_ms(10001)
+        let _ = stack.poll()
+        assert stack.conn_state(0) == .Closed
+    }
+}

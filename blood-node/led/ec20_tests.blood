@@ -1,0 +1,25 @@
+namespace lamps
+
+test "Blue Eyes EC20 recommended timing window at 10 MHz and GRB bit levels" {
+    let zero=ec20_symbol(false)
+    let one=ec20_symbol(true)
+    assert (zero & 0x80008000)==0x8000
+    assert (one & 0x80008000)==0x8000
+    let zhi=zero & 0x7fff
+    let zlo=zero >> 16
+    let ohi=one & 0x7fff
+    let olo=one >> 16
+    assert zhi>=2 && zhi<=4 && zlo>=7
+    assert ohi>=7 && olo>=2
+    assert zhi+zlo>=9 && zhi+zlo<=200 && ohi+olo>=9 && ohi+olo<=200
+    assert zhi==3 && zlo==9 && ohi==7 && olo==6
+}
+
+test "Blue Eyes EC20 reset exceeds 200 us even before idle low" {
+    let low=ec20_latch()
+    assert (low & 0x80008000)==0
+    let a=low & 0x7fff
+    let b=low >> 16
+    assert a>0 && b>0 && a+b>=2000
+    assert a==1400 && b==1400
+}

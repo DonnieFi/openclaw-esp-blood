@@ -1,0 +1,14 @@
+namespace eyes.tests
+
+test "hello-ok with a gateway-sized snapshot before auth" {
+    let b:[u8;34489]=[97;34489]
+    let head=b"{\"type\":\"res\",\"id\":\"b0\",\"ok\":true,\"payload\":{\"type\":\"hello-ok\",\"protocol\":4,\"snapshot\":{\"other\":\""
+    let tail=b"\"},\"auth\":{\"role\":\"node\",\"deviceToken\":\"local-test-only\"}}}"
+    for i in 0..head.len() { b[i]=head[i] }
+    for i in 0..tail.len() { b[b.len()-tail.len()+i]=tail[i] }
+    let out:[u8;192]=[0;192]
+    assert eyes.valid(b)
+    assert eyes.hello(b,mut out)==15
+    assert eyes.same(out[..15],"local-test-only")
+}
+

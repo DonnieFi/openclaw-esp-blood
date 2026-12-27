@@ -1,0 +1,272 @@
+{
+  "build": "native10",
+  "app_sha256": "0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5",
+  "elf_sha256": "f11e2f79c7c94e05b3bdb92740ebc1112d91a04b9d654fef9969e3219cabda86",
+  "installed_at": "2026-12-27T17:51:21.777-04:00",
+  "board": {
+    "name": "Blue Eyes Blood",
+    "modelIdentifier": "esp32c6",
+    "applicationLanguage": "Blood",
+    "board": "Reil Industrial Blue Eyes",
+    "systemName": "blood-esp",
+    "systemVersion": "39098ca5",
+    "appVersion": "0.1.0"
+  },
+  "registry": {
+    "at": "2026-12-27T18:04:29.317-04:00",
+    "role": "node",
+    "commands": [
+      "device.info",
+      "device.status",
+      "gpio.mode",
+      "gpio.read",
+      "gpio.write",
+      "wifi.status"
+    ],
+    "paired": true,
+    "device_online": true,
+    "node_online": true,
+    "matched": true,
+    "reserved_address_match": true
+  },
+  "last_reply_at": "2026-12-27T18:04:34.376-04:00",
+  "last_status_at": "2026-12-27T18:04:32.696-04:00",
+  "summary": {
+    "calls": 25,
+    "replies": 25,
+    "writes": 2,
+    "usb_invokes": 22,
+    "frames": 22,
+    "completed": 4,
+    "presses": 2,
+    "faults": 0
+  },
+  "verified_batches": [
+    {
+      "name": "inspect10a",
+      "calls": 3
+    },
+    {
+      "name": "compare10a",
+      "calls": 16
+    },
+    {
+      "name": "afterbutton10a",
+      "calls": 3
+    },
+    {
+      "name": "aftervideo10a",
+      "calls": 3
+    }
+  ],
+  "connection": {
+    "ready_at": "2026-12-27T17:58:19.550-04:00",
+    "sta_to_wifi_ms": 2,
+    "wifi_to_dhcp_ms": 197,
+    "dhcp_to_syn_ms": 650,
+    "syn_to_tcp_ms": 10,
+    "tcp_to_ws_ms": 8,
+    "ws_to_signed_ms": 65,
+    "signed_to_ready_ms": 271,
+    "wifi_to_ready_ms": 1201,
+    "setup_to_ready_host_ms": 4593.571,
+    "initial_windows": [
+      "ROM download wait; no setup sent",
+      "no serial bytes; no setup sent"
+    ],
+    "setup": "one mode-2 transfer; existing identity",
+    "trusted_lan_only": true,
+    "physical_cold_reconnect_tested": false
+  },
+  "controller": {
+    "at": "2026-12-27T18:00:58-04:00",
+    "matched_stations": 1,
+    "matched_clients": 1,
+    "reserved": true,
+    "current_ip_present": false,
+    "fixed_matches": true,
+    "last_matches": true,
+    "station_age_s": 5,
+    "signal_as_reported": -47
+  },
+  "shows": [
+    {
+      "show": "chat_callsign",
+      "trigger_at": "2026-12-27T17:59:26.434-04:00",
+      "off_at": "2026-12-27T17:59:34.440-04:00",
+      "frames": 6,
+      "nominal_ms": 8000,
+      "device_ms": 8006,
+      "max_slip_ms": 3,
+      "first_marker_to_off_ms": 8003,
+      "trigger_to_first_marker_ms": 3,
+      "cli_ack_ms": 1700.789,
+      "cli_to_first_usb_ms": 1658.0,
+      "confirmed_in_call": 17
+    },
+    {
+      "show": "chat_custom",
+      "trigger_at": "2026-12-27T17:59:38.245-04:00",
+      "off_at": "2026-12-27T17:59:39.449-04:00",
+      "frames": 4,
+      "nominal_ms": 1200,
+      "device_ms": 1205,
+      "max_slip_ms": 3,
+      "first_marker_to_off_ms": 1201,
+      "trigger_to_first_marker_ms": 3,
+      "cli_ack_ms": 1824.384,
+      "cli_to_first_usb_ms": 1776.0,
+      "confirmed_in_call": 19
+    },
+    {
+      "show": "button_1",
+      "trigger_at": "2026-12-27T18:00:34.936-04:00",
+      "off_at": "2026-12-27T18:00:42.941-04:00",
+      "frames": 6,
+      "nominal_ms": 8000,
+      "device_ms": 8004,
+      "max_slip_ms": 1,
+      "first_marker_to_off_ms": 8004,
+      "trigger_to_first_marker_ms": 1,
+      "cli_ack_ms": null,
+      "cli_to_first_usb_ms": null,
+      "confirmed_in_call": 21
+    },
+    {
+      "show": "button_2",
+      "trigger_at": "2026-12-27T18:01:54.467-04:00",
+      "off_at": "2026-12-27T18:02:02.471-04:00",
+      "frames": 6,
+      "nominal_ms": 8000,
+      "device_ms": 8003,
+      "max_slip_ms": 1,
+      "first_marker_to_off_ms": 8002,
+      "trigger_to_first_marker_ms": 1,
+      "cli_ack_ms": null,
+      "cli_to_first_usb_ms": null,
+      "confirmed_in_call": 24
+    }
+  ],
+  "camera": {
+    "fps": 30,
+    "clip_frames": 472,
+    "edges": [
+      {
+        "frame": 134,
+        "clip_s": 4.4667,
+        "observed": "RED",
+        "from_red_ms": 0.0,
+        "board_from_first_ms": 0,
+        "difference_ms": 0.0
+      },
+      {
+        "frame": 179,
+        "clip_s": 5.9667,
+        "observed": "BLUE",
+        "from_red_ms": 1500.0,
+        "board_from_first_ms": 1500,
+        "difference_ms": 0.0
+      },
+      {
+        "frame": 224,
+        "clip_s": 7.4667,
+        "observed": "COOL-WARM",
+        "from_red_ms": 3000.0,
+        "board_from_first_ms": 3000,
+        "difference_ms": 0.0
+      },
+      {
+        "frame": 261,
+        "clip_s": 8.7,
+        "observed": "WARM-COOL",
+        "from_red_ms": 4233.333,
+        "board_from_first_ms": 4250,
+        "difference_ms": -16.667
+      },
+      {
+        "frame": 299,
+        "clip_s": 9.9667,
+        "observed": "COOL-WARM",
+        "from_red_ms": 5500.0,
+        "board_from_first_ms": 5502,
+        "difference_ms": -2.0
+      },
+      {
+        "frame": 336,
+        "clip_s": 11.2,
+        "observed": "WARM-COOL",
+        "from_red_ms": 6733.333,
+        "board_from_first_ms": 6752,
+        "difference_ms": -18.667
+      },
+      {
+        "frame": 374,
+        "clip_s": 12.4667,
+        "observed": "DARK",
+        "from_red_ms": 8000.0,
+        "board_from_first_ms": 8002,
+        "difference_ms": -2.0
+      }
+    ],
+    "match": "consistent with second press; clocks not synchronized; not colorimetry"
+  },
+  "last_status": {
+    "firmware": "blue-eyes-blood/0.1.0",
+    "sessionSaved": true,
+    "uptimeMs": 703478,
+    "sessionAtMs": 330385,
+    "wifiFreeHeap": 203568,
+    "bloodHeapAllocs": 0,
+    "reconnects": 0,
+    "sessions": 1,
+    "invocations": 24,
+    "errors": 0,
+    "rxBytes": 44626,
+    "txBytes": 13181,
+    "signMs": 64,
+    "helloBytes": 34513,
+    "maxLoopGapMs": 77,
+    "led": {
+      "active": false,
+      "source": 1,
+      "runs": 4,
+      "completed": 4,
+      "buttons": 2,
+      "frames": 22,
+      "faults": 0,
+      "lastDurationMs": 8003,
+      "maxSlipMs": 1,
+      "left": 0,
+      "right": 0
+    }
+  },
+  "wifi_heap_range_B": [
+    203296,
+    203568
+  ],
+  "comparison": {
+    "slot_B": 1536000,
+    "app_B": 790368,
+    "stock_app_B": 1392032,
+    "saved_B": 601664,
+    "reduction_pct": 43.222,
+    "native_status_cli_ms": [
+      1655.217,
+      1654.554,
+      1719.525,
+      1670.447,
+      1856.815,
+      1991.651
+    ],
+    "median_cli_ms": 1694.986,
+    "stock_median_cli_ms": 1665.318,
+    "delta_cli_ms": 29.668
+  },
+  "notes": [
+    "25 replies; first 22 also captured on USB. Last status is call 24; call 25 is wifi.status.",
+    "USB intervals use device milliseconds. Player time starts before the first frame marker. CLI includes process startup, not the chat model.",
+    "Six status calls per build; feature sets, firmware, RF, software stacks and idle times differ. No speed or power conclusion.",
+    "Pixel 0/1 is serialization order, not a viewer-facing side. Light was filmed for one local show only.",
+    "No stock OpenClaw C application, FreeRTOS or lwIP. Bootloader, runtime C/assembly and radio binaries remain."
+  ]
+}

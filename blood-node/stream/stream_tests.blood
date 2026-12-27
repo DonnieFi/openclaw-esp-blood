@@ -1,0 +1,200 @@
+namespace stream.tests
+
+test "one event at a time, including empty frames and an empty input" {
+    let d = stream.Decoder.new()
+    assert d.event == 0 && d.n == 0 && d.cn == 0
+    assert d.msg[24575] == 0 && d.ctl[124] == 0
+    let wire: [u8; 9] = [0x81, 1, 65, 0x81, 0, 0x89, 0, 0x88, 0]
+    assert d.feed(wire[0..0]) == 0
+    assert d.feed(wire) == 3
+    assert d.event == 1 && d.n == 1 && d.msg[0] == 65
+    assert d.feed(wire[3..9]) == 0 && d.event == 1
+    d.consume()
+    assert d.event == 0 && d.n == 0 && d.cn == 0
+    assert d.feed(wire[3..9]) == 2 && d.event == 1 && d.n == 0
+    d.consume()
+    assert d.feed(wire[5..9]) == 2 && d.event == 9 && d.cn == 0
+    d.consume()
+    assert d.feed(wire[7..9]) == 2 && d.event == 8 && d.cn == 0
+    d.consume()
+    assert d.event == 0 && d.n == 0 && d.cn == 0
+}
+
+test "every split of a minimally extended frame, with trailing bytes" {
+    let wire: [u8; 132] = [65; 132]
+    wire[0] = 0x81; wire[1] = 126; wire[2] = 0; wire[3] = 126
+    wire[129] = 66; wire[130] = 0x81; wire[131] = 0
+    let d = stream.Decoder.new()
+    for split in 0..131 {
+        d.reset()
+        assert d.feed(wire[0..split]) == split
+        if split < 130 { assert d.event == 0 }
+        assert d.feed(wire[split..132]) == 130 - split
+        assert d.event == 1 && d.n == 126
+        for i in 0..125 { assert d.msg[i] == 65 }
+        assert d.msg[125] == 66
+        d.consume()
+        assert d.feed(wire[130..132]) == 2 && d.event == 1 && d.n == 0
+    }
+}
+
+test "split scalar, ping and pong inside three data fragments" {
+    let d = stream.Decoder.new()
+    let wire: [u8; 19] = [
+        0x01, 2, 65, 0xf0,
+        0x89, 2, 0xff, 0,
+        0x00, 1, 0x9f,
+        0x8a, 1, 0xfe,
+        0x80, 3, 0x98, 0x80, 66,
+    ]
+    assert d.feed(wire) == 8
+    assert d.event == 9 && d.cn == 2 && d.ctl[0] == 0xff && d.ctl[1] == 0
+    assert d.n == 2 && d.msg[0] == 65 && d.msg[1] == 0xf0
+    assert d.feed(wire[8..19]) == 0
+    d.consume()
+    assert d.n == 2 && d.cn == 0 && d.event == 0
+    assert d.feed(wire[8..19]) == 6
+    assert d.event == 10 && d.cn == 1 && d.ctl[0] == 0xfe && d.n == 3
+    d.consume()
+    for i in 14..19 {
+        assert d.event == 0
+        assert d.feed(wire[i..i+1]) == 1
+    }
+    assert d.event == 1 && d.n == 6 && d.cn == 0
+    let want: [u8; 6] = [65, 0xf0, 0x9f, 0x98, 0x80, 66]
+    for i in 0..6 { assert d.msg[i] == want[i] }
+}
+
+test "empty fragments still carry sequencing state" {
+    let d = stream.Decoder.new()
+    assert d.feed([0x01, 0, 0x00, 0, 0x80, 0]) == 6
+    assert d.event == 1 && d.n == 0
+    d.consume()
+    assert d.feed([0x01, 1, 65, 0x80, 0]) == 5
+    assert d.event == 1 && d.n == 1 && d.msg[0] == 65
+    d.consume()
+    assert d.feed([0x01, 0, 0x81, 0]) == 4 && d.event == 255
+}
+
+test "24 KiB exact fit in large reads, then header-only overflow rejection" {
+    let d = stream.Decoder.new()
+    let data: [u8; 4096] = [97; 4096]
+    assert d.feed([0x81, 126, 96, 0]) == 4
+    for block in 0..6 {
+        assert d.event == 0
+        data[0] = 65 + block.to_u8()
+        assert d.feed(data) == 4096
+        assert d.n == (block + 1) * 4096
+    }
+    assert d.event == 1 && d.n == 24576 && d.msg[24575] == 97
+    for block in 0..6 { assert d.msg[block*4096] == 65 + block.to_u8() }
+    d.consume()
+    assert d.feed([0x81, 126, 96, 1, 65]) == 4
+    assert d.event == 255 && d.n == 0
+    assert d.feed([0x81, 0]) == 0
+    d.reset()
+    assert d.feed([0x01, 1, 65, 0x80, 126, 96, 0, 65]) == 7
+    assert d.event == 255 && d.n == 1
+}
+
+test "full fragmented payload allows maximum ping and empty continuation" {
+    let d = stream.Decoder.new()
+    let data: [u8; 3072] = [97; 3072]
+    assert d.feed([0x01, 126, 96, 0]) == 4
+    for i in 0..8 { assert d.feed(data) == 3072 }
+    assert d.event == 0 && d.n == 24576
+    assert d.feed([0x89, 125]) == 2
+    assert d.feed(data[0..124]) == 124 && d.event == 0
+    assert d.feed([0xff, 0x80, 0]) == 1
+    assert d.event == 9 && d.cn == 125 && d.ctl[124] == 0xff
+    d.consume()
+    assert d.feed([0x80, 0]) == 2 && d.event == 1 && d.n == 24576
+}
+
+priv fn invalid(wire: [u8]) -> bool {
+    let d = stream.Decoder.new()
+    let used = d.feed(wire)
+    used == wire.len() && d.event == 255 && d.feed([0x81, 0]) == 0
+}
+
+test "malformed envelopes and incorrect fragment sequence" {
+    assert invalid([0xc1, 0])
+    assert invalid([0xa1, 0])
+    assert invalid([0x91, 0])
+    assert invalid([0x81, 0x80])
+    assert invalid([0x82, 0])
+    assert invalid([0x83, 0])
+    assert invalid([0x8b, 0])
+    assert invalid([0x08, 0])
+    assert invalid([0x09, 0])
+    assert invalid([0x0a, 0])
+    assert invalid([0x89, 126])
+    assert invalid([0x81, 126, 0, 125])
+    assert invalid([0x81, 127])
+    assert invalid([0x80, 0])
+    assert invalid([0x00, 0])
+    assert invalid([0x01, 1, 65, 0x01, 0])
+    assert invalid([0x01, 1, 65, 0x81, 0])
+}
+
+test "strict UTF-8 including errors spanning continuations" {
+    assert invalid([0x81, 1, 0x80])
+    assert invalid([0x81, 2, 0xc0, 0x80])
+    assert invalid([0x81, 3, 0xed, 0xa0, 0x80])
+    assert invalid([0x81, 4, 0xf4, 0x90, 0x80, 0x80])
+    assert invalid([0x01, 1, 0xe2, 0x80, 1, 0x82])
+    assert invalid([0x01, 1, 0xe2, 0x80, 2, 65, 66])
+    let d = stream.Decoder.new()
+    assert d.feed([0x81, 5, 0, 0xf4, 0x8f, 0xbf, 0xbf]) == 7
+    assert d.event == 1 && d.n == 5
+}
+
+test "close status and reason are checked separately" {
+    let d = stream.Decoder.new()
+    assert d.feed([0x01, 1, 65, 0x88, 5, 3]) == 6 && d.event == 0
+    assert d.feed([232, 0xe2, 0x82, 0xac, 0x80, 0]) == 4
+    assert d.event == 8 && d.cn == 5 && d.ctl[0] == 3 && d.ctl[4] == 0xac
+    d.consume()
+    assert d.n == 0 && d.cn == 0 && d.event == 0
+    assert d.feed([0x88, 2, 11, 184]) == 4 && d.event == 8
+    d.consume()
+    assert d.feed([0x88, 2, 19, 135]) == 4 && d.event == 8
+    assert invalid([0x88, 1])
+    assert invalid([0x88, 2, 3, 231])
+    assert invalid([0x88, 2, 3, 236])
+    assert invalid([0x88, 2, 3, 237])
+    assert invalid([0x88, 2, 3, 238])
+    assert invalid([0x88, 2, 3, 247])
+    assert invalid([0x88, 2, 11, 183])
+    assert invalid([0x88, 2, 19, 136])
+    assert invalid([0x88, 3, 3, 232, 0xff])
+}
+
+test "reset discards partial header, control body and fragmented message without a wipe" {
+    let d = stream.Decoder.new()
+    assert d.feed([0x81, 126, 0]) == 3
+    d.reset()
+    assert d.feed([0x01, 1, 65, 0x89, 2, 66]) == 6 && d.event == 0
+    d.consume()
+    assert d.n == 1 && d.cn == 1
+    d.reset()
+    assert d.n == 0 && d.cn == 0 && d.event == 0
+    assert d.msg[0] == 65 && d.ctl[0] == 66
+    assert d.feed([0x81, 1, 67]) == 3 && d.event == 1 && d.msg[0] == 67
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn exercise_without_heap() -> bool {
+    let d = stream.Decoder.new()
+    let a = d.feed([0x01, 1, 0xc2, 0x89, 0])
+    d.consume()
+    let b = d.feed([0x80, 1, 0xa2])
+    let ok = d.event == 1 && d.n == 2
+    d.consume()
+    let c = d.feed([0x88, 3, 3, 232, 65])
+    let close = d.event == 8
+    d.reset()
+    let e = d.feed([0x81, 1, 0xff])
+    a == 5 && b == 3 && c == 5 && e == 3 && ok && close && d.event == 255
+}
+test "no heap or dynamic buffer copies" { assert exercise_without_heap() }

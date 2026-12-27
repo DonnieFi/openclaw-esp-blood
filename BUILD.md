@@ -1,0 +1,46 @@
+# Build and verify the C6 node
+
+This is a buildable **application** and evidence, not a flash dump or a first-use installer. All commands below run from the repository root without accessing a board.
+
+## Dependencies
+
+Tested on Linux x86-64 with [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), Clang/LLVM/LLD 19.1.7 with the RISC-V backend, Python 3.13 and esptool 5.7.0. Put the tools on `PATH`. Set `BE` to the absolute path of a clean [nskier/blood-esp checkout](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06) at `39098ca5f6d9c5b92ae1b49b77b263cda110ee06`. The builder checks this revision.
+
+```sh
+"$BE/tools/blood-esp" doctor
+blood --version
+esptool version
+```
+
+For Wi-Fi, obtain the original [esp-wifi-sys-esp32c6 0.4.0 crate](https://crates.io/crates/esp-wifi-sys-esp32c6/0.4.0) locally. The [extractor](blood-node/tools/radio.py) checks its pinned SHA-256 before reading twelve named archives. Do not substitute a different radio revision. Review the upstream licence and vendor terms before distributing a linked image.
+
+```sh
+mkdir -p .local/native
+curl --fail --location --proto '=https' --proto-redir '=https' \
+  https://static.crates.io/crates/esp-wifi-sys-esp32c6/esp-wifi-sys-esp32c6-0.4.0.crate \
+  -o .local/native/radio-v040.crate
+python3 blood-node/tools/radio.py .local/native/radio-v040.crate \
+  .local/native/radio-v040 > .local/native/radio.sha256
+bash blood-node/tools/build.sh native10
+```
+
+Use a fresh source tree. The [builder](blood-node/tools/build.sh) generates the active-open TCP package, checks the overlay, runs the native Blood suites, reserves a 148 KiB application stack and repacks the ELF for **4 MiB, DIO, 80 MHz**. It checks selected symbols including the Blood login, invocation and pixel driver, as well as the expected stack boundary. It refuses to overwrite a previous output directory. For later experiments use a fresh name such as `native11`.
+
+```sh
+(cd .local/native/native10 && sha256sum -c SHA256SUMS)
+(cd blood-node && sha256sum -c ../.local/native/native10/sources.sha256)
+(cd blood-node/chat && python3 -m unittest test_eyes.py)
+(cd blood-node/docs/hardware10 && sha256sum -c SHA256SUMS)
+```
+
+Expected app: `.local/native/native10/blue-4m.bin`, 790,368 bytes. Hardware-build SHA-256: `0b1d2553d981179a46b5d53c9dfcc9a6eb1e684e84a1937abc0fa045756fafe5`. Compare packed app bytes, not debug ELF files that may contain toolchain paths.
+
+Optional host property tests: use Node.js 24+ with `@anomaly/tear` 0.4.0 installed globally, then run `TEAR_ROOT="$(npm root -g)/@anomaly/tear" node --test tests/*.tear.test.mjs`.
+
+## Before using any hardware
+
+- The generic upstream BIN has a **16 MiB** header. Do not flash it to the 4 MiB Blue Eyes. Do not erase the entire module. Verify the silicon, flash capacity, original partition map, rollback image and device identity before any app-only write.
+- The measured factory slot began at `0x10000` and held 1,536,000 bytes. The [runtime flash store](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/wifi_rt) needs two dedicated 16 KiB areas at `0x3E0000` and `0x3E4000`. These must not overlap data or OTA partitions. Never assume another board has this layout.
+- A fresh device enters [setup](blood-node/app/settings.blood) before joining Wi-Fi. It needs a private identity seed, local network profile, Gateway endpoint and one-time setup token. Generate a unique identity per board. Do not copy another device’s settings. Approve only the exact node identity and intended six commands. The token is replaced by a saved device session after approval.
+- The USB setup receiver is included; the lab-specific sender, device IDs, pairing records and debug recovery helpers are **not**. There is no plug-and-play provisioning tool yet. Treat the device and its backup as sensitive. Never commit captures or populated images.
+- Keep this experiment on a trusted, isolated same-subnet LAN. The client uses plain WebSocket transport. Do not weaken an existing Gateway’s security settings for an experiment.

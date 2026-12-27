@@ -1,0 +1,92 @@
+namespace ws.tests
+
+test "RFC6455 handshake and all splits" {
+    let key: [u8; 16] = b"the sample nonce"
+    let response = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+    for i in 0..response.len() { assert ws.upgraded(response[0..i], key) == 0 }
+    assert ws.upgraded(response, key) == response.len().to_i32()
+    let dst: [u8; 256] = [0; 256]
+    let n = ws.upgrade(mut dst, b"192.168.1.1:80", key)
+    let expected = b"GET / HTTP/1.1\r\nHost: 192.168.1.1:80\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    assert n == expected.len()
+    for i in 0..n { assert dst[i] == expected[i] }
+    assert ws.upgrade(mut dst[0..5], b"1:1", key) == 0
+    assert ws.upgrade(mut dst, b"1\r\n:1", key) == 0
+}
+test "reject invalid handshake and duplicate accept" {
+    let key: [u8; 16] = b"the sample nonce"
+    let bad = b"HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: bad\r\n\r\n"
+    assert ws.upgraded(bad, key) == -1
+    let dup = b"HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+    assert ws.upgraded(dup, key) == -1
+    let missing = b"HTTP/1.1 200 OK\r\n\r\n"
+    assert ws.upgraded(missing, key) == -1
+}
+test "RFC masked Hello and frame splits" {
+    let dst: [u8; 20] = [0; 20]
+    let expected: [u8; 11] = [0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58]
+    assert ws.send(mut dst, b"Hello", 1, 0x37fa213d) == 11
+    for i in 0..11 { assert dst[i] == expected[i] }
+    let frame: [u8; 7] = [0x81, 5, 72, 101, 108, 108, 111]
+    for i in 0..7 { assert ws.parse(frame[0..i]).status == 0 }
+    let f = ws.parse(frame)
+    assert f.status == 1 && f.final && f.opcode == 1 && f.start == 2 && f.len == 5
+}
+test "frame malformed and boundaries" {
+    assert ws.parse([0xC1, 0]).status == -1
+    assert ws.parse([0x81, 0x80]).status == -1
+    assert ws.parse([0x82, 0]).status == -1
+    assert ws.parse([0x83, 0]).status == -1
+    assert ws.parse([0x09, 0]).status == -1
+    assert ws.parse([0x89, 126]).status == -1
+    assert ws.parse([0x88, 1, 0]).status == -1
+    assert ws.parse([0x81, 126, 0, 125]).status == -1
+    assert ws.parse([0x81, 127]).status == -1
+    assert ws.parse([0x00, 0]).status == 1
+    let payload: [u8; 126] = [42; 126]
+    let dst: [u8; 134] = [0; 134]
+    assert ws.send(mut dst, payload, 1, 0x01020304) == 134
+    assert dst[1] == 254 && dst[2] == 0 && dst[3] == 126
+    assert ws.send(mut dst, payload, 9, 0) == 0
+    assert ws.send(mut dst[0..133], payload, 1, 0) == 0
+    assert ws.send(mut dst, b"x", 8, 0) == 0
+    let big: [u8; 65539] = [0; 65539]
+    big[0] = 0x81; big[1] = 126; big[2] = 255; big[3] = 255
+    assert ws.parse(big[0..65538]).status == 0
+    assert ws.parse(big).len == 65535 && ws.parse(big).status == 1
+}
+test "handshake token lists and unsolicited negotiation" {
+    let key: [u8; 16] = b"the sample nonce"
+    let ok = b"HTTP/1.1 101 OK\r\nuPgRaDe: WebSocket\r\nConnection: keep-alive, UpGrAdE\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\nrest"
+    assert ws.upgraded(ok, key) == (ok.len() - 4).to_i32()
+    let ext = b"HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Extensions: permessage-deflate\r\n\r\n"
+    assert ws.upgraded(ext, key) == -1
+    let proto = b"HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Protocol: test\r\n\r\n"
+    assert ws.upgraded(proto, key) == -1
+}
+test "send length limits and split extended frame" {
+    let data: [u8; 65536] = [0; 65536]
+    let out: [u8; 65543] = [0; 65543]
+    assert ws.send(mut out, data[0..65535], 1, 0x01020304) == 65543
+    assert out[1] == 254 && out[2] == 255 && out[3] == 255
+    assert ws.send(mut out, data, 1, 0) == 0
+    assert ws.send(mut out, data[0..125], 9, 0) == 131
+    assert ws.send(mut out, data[0..126], 9, 0) == 0
+    let frame: [u8; 130] = [0; 130]
+    frame[0] = 0x01; frame[1] = 126; frame[2] = 0; frame[3] = 126
+    for i in 0..130 { assert ws.parse(frame[0..i]).status == 0 }
+    let f = ws.parse(frame)
+    assert f.status == 1 && !f.final && f.len == 126 && f.start == 4
+}
+@budget(max_heap_allocs: 0)
+priv fn exercise_without_heap() -> bool {
+    let key: [u8; 16] = b"the sample nonce"
+    let dst: [u8; 256] = [0; 256]
+    let response = b"HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+    let n = ws.upgrade(mut dst, b"127.0.0.1:80", key)
+    let v = ws.upgraded(response, key)
+    let s = ws.send(mut dst, b"Hello", 1, 0x37fa213d)
+    let f = ws.parse([0x81, 0])
+    n > 0 && v > 0 && s == 11 && f.status == 1
+}
+test "zero heap budget" { assert exercise_without_heap() }

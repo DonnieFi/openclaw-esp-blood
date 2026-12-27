@@ -1,0 +1,82 @@
+![openclaw-esp-blood: one message, two eyes, eight seconds](assets/banner.svg)
+
+# openclaw-esp-blood
+
+**An OpenClaw node application written in Blood for the ESP32-C6.** One Gateway command carries the entire light show. The board schedules the changes itself. A press of the right-hand BOOT button starts the same callsign locally.
+
+[Hardware report](blood-node/docs/hardware10.md) · [Six-build comparison (PDF)](blood-node/docs/blue-eyes-comparison.pdf) · [Flowchart (PDF)](blood-node/docs/blue-eyes-native.pdf) · [Offline preview](blood-node/docs/blue-eyes-native.html) · [Standalone preflight](https://github.com/DonnieFi/esp-blood)
+
+> **Experimental, source-only.** Tested on a Reil Industrial Blue Eyes ESP32-C6FH4 with 4 MiB flash. Not an official OpenClaw distribution. No pre-paired binary or general-purpose installer is included.
+
+## What is actually Blood?
+
+| Layer | What runs there |
+|---|---|
+| Node application | [Blood](blood-node/app/): setup, Wi-Fi orchestration, Gateway session and event loop. [Command logic](blood-node/core/) handles signed login, dispatch, duplicate writes and playback. |
+| Above the radio | Blood: [network overlay](blood-node/net/), [WebSocket client](blood-node/ws/) and [bounded stream decoder](blood-node/stream/). |
+| Two eyes and a button | [Blood](blood-node/led/): direct RMT output on GPIO8 for two SK6812-EC20 pixels, GPIO9 button input. |
+| Underneath | The board retains its ESP-IDF bootloader. [blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/wifi_rt) supplies assembly startup and C services for clocks, scheduling, flash and Wi-Fi integration. Espressif supplies precompiled radio libraries. |
+
+The application runs bare-metal **without the stock C OpenClaw node, FreeRTOS or lwIP**. That is not the same as a binary made entirely of Blood. Python and shell tools build, check and format messages on a computer; they are not a USB relay. The Gateway still runs off-board.
+
+## The callsign
+
+| Time | Pixel 0 | Pixel 1 |
+|---:|---|---|
+| 0.00 s | Red | Red |
+| 1.50 s | Blue | Blue |
+| 3.00 s | Orange | Green |
+| 4.25 s | Green | Orange |
+| 5.50 s | Orange | Green |
+| 6.75 s | Green | Orange |
+| 8.00 s | Off | Off |
+
+Pixel numbers are wire order. With USB down in the filmed run, green appeared on the viewer’s left in the first split. The **right button is BOOT**, the left is RESET. Tap BOOT after startup; do not hold it during reset.
+
+### Try the command format without hardware
+
+```sh
+python3 blood-node/chat/eyes.py callsign
+python3 blood-node/chat/eyes.py custom '006060/600060@250' '600060/006060@350' --repeat 2
+```
+
+The [formatter](blood-node/chat/README.md) only prints JSON. The first command prints:
+
+```json
+{"pin":8,"level":0,"waveform":"blue-eyes-v1"}
+```
+
+On an approved, connected node, send that object once as the parameters of `gpio.write`. An `accepted` reply is not proof of completion. Check `device.status` afterward for the expected completion and frame deltas, both pixels off and no new faults. Never blindly replay a write after a timeout.
+
+The other commands are `device.info`, `wifi.status`, `gpio.mode` and `gpio.read`. Pin ownership is fixed. A custom show accepts 1–24 steps, at least 200 ms each, 1–12 repeats and at most 30 seconds in total. Each step supplies two RGB colours and a hold time.
+
+## On the physical board
+
+**25/25 Gateway replies. Four completed shows. 22 frames. Zero reported LED faults.** Two writes started a callsign and custom show; two BOOT presses ran the callsign again. The other requests were not LED plays.
+
+| Same board · 27 Dec 2026 | Stock v1.4.1 | Native Blood · native10 |
+|---|---:|---:|
+| App bytes | 1,392,032 | 790,368 |
+| Space left in the same app slot | 143,968 B | 745,632 B |
+| Median CLI status time, 6 samples each | 1,665.318 ms | 1,694.986 ms |
+| Observed CLI range | 1,601.971–1,794.400 ms | 1,654.554–1,991.651 ms |
+
+**43.2% fewer application bytes** in this comparison. The node has a narrower feature set than stock. Response ranges overlap; six CLI samples including process startup do not establish a speedup, equal performance or a language-level advantage.
+
+The remote callsign took 8.006 s; the custom swap took 1.205 s. Two local runs took 8.004 s and 8.003 s. A 30 fps recording of a button run showed 240 frame intervals from red to off. [Measurements](blood-node/docs/hardware10/report.json) · [All six builds](blood-node/docs/hardware10/comparison.csv) · [Frame markers](blood-node/docs/hardware10/frames.csv) · [Optical timing](blood-node/docs/hardware10/camera.csv)
+
+## Build and check
+
+See [the build guide](BUILD.md) for the pinned compiler, source dependencies, app hash and offline tests. Both the application image and its source manifest were checked against the original hardware build. The 41 host tests and 32 isolated Gateway replies are separate from the hardware totals.
+
+**Network limits:** WPA2-PSK, DHCP and a same-subnet IPv4 Gateway on an isolated, trusted LAN. The signed challenge authenticates the client. It does not encrypt the plain WebSocket or establish server identity. Keep bearer tokens, device keys, radio credentials, raw flash and logs private. Never expose this build directly to the internet.
+
+The device saved and read back a session. A physical power-loss reconnect and controlled Wi-Fi outage remain unverified. The operator tooling for the original setup was tied to one bench and is intentionally excluded.
+
+## Credit and licence
+
+- [nskier/blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06) supplied the RV32 toolchain, runtime and network starting point. The [modified network overlay](blood-node/net/README.md) retains its [MIT notice](blood-node/net/LICENSE.blood-esp).
+- [Vincent Koc’s Blood Anything 0.3.0](https://github.com/vincentkoc/blood-anything/releases/tag/v0.3.0) helped translate a [cue selector](firmware/cues/eyes.c) and an [adapted stock hexadecimal helper](blood-node/port/README.md), not the entire node. The C files are reference inputs, not the runtime node.
+- [Matt’s REA 7.1.0](https://github.com/mvanhorn/rea/tree/322824cfdf4614285091d56943686a63168a056d) inspected the linked ELF and a synthetic flash layout. [OpenClaw’s ESP node v1.4.1](https://github.com/openclaw/esp-openclaw-node/tree/v1.4.1) provided the baseline.
+
+[MIT](LICENSE) applies to original work. The adapted OpenClaw helper retains its [Apache-2.0 terms](blood-node/port/LICENSE.stock). External tools and radio libraries retain their own terms; they are not redistributed here.

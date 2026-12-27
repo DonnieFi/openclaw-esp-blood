@@ -1,0 +1,48 @@
+namespace eyes.tests
+
+test "OpenClaw v3 challenge matches independent Python cryptography Ed25519 signature" {
+    let w = eyes.Out.new()
+    let seed: [u8;32] = [0;32]
+    for i in 0..32 { seed[i] = i.to_u8() }
+    let p = b"{\"ts\":1798395632980,\"nonce\":\"hello-test-42\"}"
+    assert eyes.challenge(mut w,seed,"synthetic-test-only",true,p)
+    let msg = w.b[..w.len]
+    assert eyes.valid(msg)
+    assert eyes.field(msg,"method").is_text(msg,"connect")
+    let par = eyes.field(msg,"params")
+    let params = msg[par.lo..par.hi]
+    let d = eyes.field(params,"device")
+    let dev = params[d.lo..d.hi]
+    assert eyes.field(dev,"id").is_text(dev,"56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c")
+    assert eyes.field(dev,"publicKey").is_text(dev,"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg")
+    assert eyes.field(dev,"signature").is_text(dev,"UeygqEPEiSyV0V5hKujs4ZvVa5ur6xzYKBt3PXDOjSD04P9dnC4WTLpAtcn7vz5szwiSr3ozxJyu7iYcLoHgBQ")
+    assert eyes.field(dev,"signedAt").uint(dev,0)==1798395632980
+    let a = eyes.field(params,"auth")
+    let auth = params[a.lo..a.hi]
+    assert eyes.field(auth,"bootstrapToken").is_text(auth,"synthetic-test-only")
+    assert eyes.field(auth,"deviceToken").empty()
+    assert eyes.field(params,"scopes").raw(params,"[]")
+}
+test "refuse malformed challenge or oversized output" {
+    let w = eyes.Out.new()
+    let seed: [u8;32] = [0;32]
+    assert !eyes.challenge(mut w,seed,"test",true,b"{\"nonce\":\"abc\"}")
+    assert !eyes.challenge(mut w,seed,"test",true,b"{\"ts\":1,\"nonce\":\"a|b\"}")
+    assert !eyes.challenge(mut w,seed,"",false,b"{\"ts\":1,\"nonce\":\"ab\"}")
+    let x: [u8;2048]=[65;2048]
+    w.text(x)
+    assert !w.failed
+    w.add(40)
+    assert w.failed
+}
+test "check request id, hello role, token bounds" {
+    let token: [u8;128] = [0;128]
+    let ok = b"{\"type\":\"res\",\"id\":\"b0\",\"ok\":true,\"payload\":{\"type\":\"hello-ok\",\"protocol\":4,\"auth\":{\"deviceToken\":\"new-token\",\"role\":\"node\"}}}"
+    let bad = b"{\"type\":\"res\",\"id\":\"b0\",\"ok\":true,\"payload\":{\"type\":\"hello-ok\",\"protocol\":4,\"auth\":{\"deviceToken\":\"new-token\",\"role\":\"operator\"}}}"
+    assert eyes.hello(ok,mut token)==9
+    assert eyes.same(token[..9],"new-token")
+    assert eyes.hello(bad,mut token)<0
+    assert eyes.hello(b"{\"type\":\"res\",\"id\":\"x\",\"ok\":true}",mut token)<0
+    let tiny: [u8;8] = [0;8]
+    assert eyes.hello(ok,mut tiny)<0
+}

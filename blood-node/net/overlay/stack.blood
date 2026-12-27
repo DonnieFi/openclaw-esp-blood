@@ -1,0 +1,802 @@
+namespace blood_net
+
+// Unified zero-heap, zero-`unsafe` embedded TCP/IP stack (`NetStack`).
+//
+// Combines Ethernet II, ARP (16-entry LRU), IPv4, ICMP Echo, UDP + DHCPv4 Server (16 leases),
+// and a 4-slot RFC 793 TCP Server (16 KB TX / 2 KB RX rings) into a flat struct for ESP32-C6 HP SRAM.
+
+priv const MAX_POLL_FRAMES: u32 = 32
+
+/// Deferred RST entry queued by `abort_conn` and transmitted on the next `poll()`.
+@derive(Copy, Eq)
+priv struct PendingRst {
+    valid: bool
+    peer_mac: MacAddr
+    peer_ip: Ipv4Addr
+    local_port: u16
+    peer_port: u16
+    seq: u32
+    ack: u32
+}
+
+@inline
+priv fn PendingRst.empty() -> PendingRst {
+    PendingRst {
+        valid: false,
+        peer_mac: MacAddr.ZERO,
+        peer_ip: Ipv4Addr.ZERO,
+        local_port: 0,
+        peer_port: 0,
+        seq: 0,
+        ack: 0,
+    }
+}
+
+/// Complete static-memory TCP/IP stack instance (~78 KB total, zero heap allocations).
+pub struct NetStack {
+    pub mac: MacAddr
+    pub ip: Ipv4Addr
+    pub listen_port: u16
+    pub udp_listen_port: u16
+    pub arp: ArpTable
+    pub dhcp: DhcpServer
+    pub dhcp_client: DhcpClient
+    pub conns: [TcpConn; 1]
+    pub stats: NetStats
+
+    priv udp: UdpQueue
+    priv pending_rsts: [PendingRst; 4]
+    priv rx_scratch: [u8; 1536]
+    priv tx_scratch: [u8; 1536]
+    priv ip_id: u16
+    priv isn_counter: u32
+}
+
+/// Construct a fresh `NetStack` listening for TCP connections on `listen_port`
+/// and serving DHCPv4 leases in `<ip[0..3]>.2 .. .17`.
+@inline(never)
+pub fn NetStack.new(mac: MacAddr, ip: Ipv4Addr, listen_port: u16) -> NetStack {
+    NetStack {
+        mac,
+        ip,
+        listen_port,
+        udp_listen_port: 0,
+        arp: ArpTable.new(),
+        dhcp: DhcpServer.new(ip),
+        dhcp_client: DhcpClient.disabled(),
+        conns: [
+            TcpConn.empty(),
+        ],
+        stats: NetStats.zero(),
+        udp: UdpQueue.new(),
+        pending_rsts: [PendingRst.empty(); 4],
+        rx_scratch: [0u8; 1536],
+        tx_scratch: [0u8; 1536],
+        ip_id: 1,
+        isn_counter: 1,
+    }
+}
+
+/// Initiate one on-link TCP connection in slot 0. Call poll() for progress.
+/// Returns false while ARP is unresolved (an ARP request is sent), or if busy/invalid.
+@overflow(wrap)
+pub fn NetStack.dial(mut s: NetStack, dst: Ipv4Addr, dst_port: u16, local_port: u16, isn: u32) -> bool needs { FrameDev } {
+    if s.ip.is_zero() || dst.is_zero() || dst_port == 0 || local_port == 0 { return false }
+    if s.conns[0].state != .Closed {
+        return s.conns[0].peer_ip == dst && s.conns[0].peer_port == dst_port
+            && s.conns[0].local_port == local_port
+            && (s.conns[0].state == .SynSent || s.conns[0].state == .Established)
+    }
+    let .Some(mac) = s.arp.lookup(dst) else {
+        let len = build_arp_request(mut s.tx_scratch, s.mac, s.ip, dst)
+        if FrameDev.send_tx(s.tx_scratch, len) { s.stats.tx_frames += 1 }
+        return false
+    }
+    let now = FrameDev.now_ms()
+    tcp_reset_to_closed(mut s.conns[0], false)
+    s.conns[0].state = .SynSent
+    s.conns[0].peer_ip = dst
+    s.conns[0].peer_mac = mac
+    s.conns[0].peer_port = dst_port
+    s.conns[0].local_port = local_port
+    s.conns[0].snd_una = isn
+    s.conns[0].snd_nxt = isn + 1
+    s.conns[0].snd_max = isn + 1
+    s.conns[0].rto_ms = TCP_RTO_INIT_MS
+    s.conns[0].retx_deadline_ms = now + TCP_RTO_INIT_MS.to_u64()
+    s.conns[0].state_deadline_ms = now + TCP_SYN_TIMEOUT_MS
+    s.conns[0].last_activity_ms = now
+    s.ip_id += 1
+    let wnd = s.conns[0].rcv_wnd()
+    let ok = send_tcp_ctrl(mut s.tx_scratch, mut s.stats, s.mac, s.ip, mac, dst,
+        s.ip_id, local_port, dst_port, isn, 0, TCP_SYN, wnd, true)
+    if ok { s.conns[0].last_adv_wnd = wnd }
+    true
+}
+
+/// Enable (or disable when `port == 0`) the application UDP listener port (e.g. `UDP_PORT_VOICE = 24454`).
+pub fn NetStack.set_udp_port(mut s: NetStack, port: u16) -> () {
+    s.udp_listen_port = port
+}
+
+/// Number of buffered incoming UDP datagrams ready for `udp_recv`.
+pub fn NetStack.udp_rx_available(s: NetStack) -> u32 {
+    s.udp.rx_count.to_u32()
+}
+
+/// Pop one incoming UDP datagram addressed to `udp_listen_port` into `dst`.
+pub fn NetStack.udp_recv(mut s: NetStack, mut dst: [u8], max_len: u32) -> UdpDatagram {
+    udp_queue_recv(mut s.udp, mut dst, max_len)
+}
+
+/// Enqueue an outgoing UDP datagram transmitted on the next `NetStack.poll()`.
+pub fn NetStack.udp_send(
+    mut s: NetStack,
+    dst_ip: Ipv4Addr,
+    dst_port: u16,
+    src_port: u16,
+    payload: [u8],
+    len: u32,
+) -> bool {
+    udp_queue_send(mut s.udp, dst_ip, dst_port, src_port, payload, len)
+}
+
+/// Immediately resolve ARP and transmit an IPv4+UDP datagram via `FrameDev` (lowest latency for voice).
+pub fn NetStack.udp_send_now(
+    mut s: NetStack,
+    dst_ip: Ipv4Addr,
+    dst_port: u16,
+    src_port: u16,
+    payload: [u8],
+    len: u32,
+) -> bool needs { FrameDev } {
+    udp_send_frame(
+        s.arp,
+        s.dhcp_client,
+        s.mac,
+        s.ip,
+        mut s.tx_scratch,
+        mut s.stats,
+        mut s.ip_id,
+        dst_ip,
+        dst_port,
+        src_port,
+        payload,
+        len,
+    )
+}
+
+/// Switch an initialized `NetStack` into DHCPv4 Client mode (for Home Wi-Fi STA mode; zero extra stack!).
+pub fn NetStack.enable_dhcp_client(mut s: NetStack) -> () {
+    s.ip = Ipv4Addr.ZERO
+    s.dhcp = DhcpServer.new(Ipv4Addr.ZERO)
+    s.dhcp_client = DhcpClient.start(s.mac)
+}
+
+/// True once the stack holds a non-zero IPv4 address (immediately in AP mode, after DHCP ACK in STA mode).
+pub fn NetStack.has_ip(s: NetStack) -> bool {
+    !s.ip.is_zero()
+}
+
+/// Current IPv4 address bound to this stack (`0.0.0.0` while awaiting DHCP in STA mode).
+pub fn NetStack.ip_addr(s: NetStack) -> Ipv4Addr {
+    s.ip
+}
+
+/// Recompute `stats.active_conns` and `stats.dhcp_leases`.
+priv fn NetStack.sync_stats(mut s: NetStack) -> () {
+    let active: u32 = 0
+    for i in 0..MAX_CONNS {
+        if s.conns[i].is_open() {
+            active += 1
+        }
+    }
+    s.stats.active_conns = active
+    s.stats.dhcp_leases = s.dhcp.leases_active
+}
+
+/// Dispatch one incoming TCP segment inside `s.rx_scratch`.
+@overflow(wrap)
+priv fn NetStack.dispatch_tcp(
+    mut s: NetStack,
+    eth: EthHeader,
+    ip: Ipv4Header,
+    now_ms: u64,
+) -> () needs { FrameDev } {
+    if ip.dst != s.ip {
+        return
+    }
+    let .Some(seg) = parse_tcp(s.rx_scratch, ip) else {
+        return
+    }
+
+    // Learn peer MAC -> IP opportunistically from every valid TCP packet.
+    s.arp.learn(ip.src, eth.src, now_ms)
+
+    // 1. Match against an existing non-Closed slot by 4-tuple (peer_ip, peer_port, local_port).
+    let match_idx: u64 = MAX_CONNS
+    for i in 0..MAX_CONNS {
+        if s.conns[i].state != .Closed
+            && s.conns[i].peer_ip == ip.src
+            && s.conns[i].peer_port == seg.src_port
+            && s.conns[i].local_port == seg.dst_port
+        {
+            match_idx = i
+            break
+        }
+    }
+
+    if match_idx < MAX_CONNS {
+        if s.listen_port == 0 && s.conns[match_idx].state == .TimeWait
+            && (seg.flags & TCP_SYN) != 0 { return }
+        tcp_process_conn_segment(
+            mut s.conns[match_idx],
+            s.arp,
+            s.rx_scratch,
+            mut s.tx_scratch,
+            mut s.stats,
+            s.mac,
+            s.ip,
+            eth,
+            ip,
+            seg,
+            mut s.ip_id,
+            mut s.isn_counter,
+            now_ms,
+        )
+        return
+    }
+
+    // 2. Passive open on pure SYN to our listen port.
+    let is_pure_syn = (seg.flags & (TCP_SYN | TCP_ACK | TCP_RST)) == TCP_SYN
+    if s.listen_port != 0 && is_pure_syn && seg.dst_port == s.listen_port && !eth.src.is_zero() && !eth.src.is_multicast() {
+        let free_idx: u64 = MAX_CONNS
+        let tw_idx: u64 = MAX_CONNS
+        let tw_oldest: u64 = std.u64.MAX
+
+        for i in 0..MAX_CONNS {
+            if s.conns[i].state == .Closed {
+                free_idx = i
+                break
+            }
+            if s.conns[i].state == .TimeWait && s.conns[i].state_deadline_ms < tw_oldest {
+                tw_oldest = s.conns[i].state_deadline_ms
+                tw_idx = i
+            }
+        }
+
+        let target = if free_idx < MAX_CONNS { free_idx } else { tw_idx }
+        if target < MAX_CONNS {
+            tcp_accept_syn(
+                mut s.conns[target],
+                mut s.tx_scratch,
+                mut s.stats,
+                s.mac,
+                s.ip,
+                eth,
+                ip,
+                seg,
+                mut s.ip_id,
+                mut s.isn_counter,
+                now_ms,
+            )
+        }
+        return
+    }
+
+    // 3. No matching connection and not a listen-port SYN -> send stateless RST.
+    send_stateless_rst(
+        mut s.tx_scratch,
+        mut s.stats,
+        s.mac,
+        s.ip,
+        eth,
+        ip,
+        seg,
+        mut s.ip_id,
+    )
+}
+
+/// Dispatch one incoming Ethernet frame currently residing in `s.rx_scratch[0..rx_len]`.
+@overflow(wrap)
+priv fn NetStack.dispatch_frame(mut s: NetStack, rx_len: u64, now_ms: u64) -> () needs { FrameDev } {
+    if rx_len < ETH_HDR_LEN || rx_len > MAX_FRAME {
+        return
+    }
+    let .Some(eth) = parse_eth(s.rx_scratch, rx_len) else {
+        return
+    }
+    // Accept only frames addressed to our MAC or broadcast.
+    if eth.dst != s.mac && !eth.dst.is_broadcast() {
+        return
+    }
+
+    if eth.ethertype == ETHERTYPE_ARP {
+        if s.ip.is_zero() {
+            return
+        }
+        let reply_len = handle_arp(
+            mut s.arp,
+            s.mac,
+            s.ip,
+            s.rx_scratch,
+            rx_len,
+            mut s.tx_scratch,
+            now_ms,
+        )
+        if reply_len > 0 {
+            if FrameDev.send_tx(s.tx_scratch, reply_len) {
+                s.stats.tx_frames += 1
+            }
+        }
+        return
+    }
+
+    if eth.ethertype != ETHERTYPE_IPV4 {
+        return
+    }
+
+    let .Some(ip) = parse_ipv4(s.rx_scratch, rx_len) else {
+        return
+    }
+
+    // Learn sender MAC for valid unicast IPv4 packets aimed at us.
+    if !s.ip.is_zero() && ip.dst == s.ip && !ip.src.is_zero() {
+        s.arp.learn(ip.src, eth.src, now_ms)
+    }
+
+    if ip.proto == IP_PROTO_ICMP {
+        if s.ip.is_zero() {
+            return
+        }
+        s.ip_id += 1
+        let reply_len = handle_icmp(
+            s.mac,
+            s.ip,
+            eth,
+            ip,
+            s.rx_scratch,
+            mut s.tx_scratch,
+            s.ip_id,
+        )
+        if reply_len > 0 {
+            if FrameDev.send_tx(s.tx_scratch, reply_len) {
+                s.stats.tx_frames += 1
+                s.stats.pings_replied += 1
+            }
+        }
+        return
+    }
+
+    if ip.proto == IP_PROTO_UDP {
+        let .Some(udp) = parse_udp(s.rx_scratch, ip) else {
+            return
+        }
+        if s.dhcp_client.enabled && udp.dst_port == DHCP_CLIENT_PORT {
+            s.ip_id += 1
+            let reply_len = handle_dhcp_client(
+                mut s.dhcp_client,
+                mut s.ip,
+                mut s.arp,
+                s.mac,
+                eth,
+                ip,
+                udp,
+                s.rx_scratch,
+                mut s.tx_scratch,
+                s.ip_id,
+                now_ms,
+            )
+            if reply_len > 0 {
+                if FrameDev.send_tx(s.tx_scratch, reply_len) {
+                    s.stats.tx_frames += 1
+                }
+            }
+        } else if !s.dhcp_client.enabled && udp.dst_port == DHCP_SERVER_PORT {
+            s.ip_id += 1
+            let reply_len = handle_dhcp(
+                mut s.dhcp,
+                mut s.arp,
+                s.mac,
+                ip,
+                udp,
+                s.rx_scratch,
+                mut s.tx_scratch,
+                s.ip_id,
+                now_ms,
+            )
+            if reply_len > 0 {
+                if FrameDev.send_tx(s.tx_scratch, reply_len) {
+                    s.stats.tx_frames += 1
+                }
+            }
+        } else if !s.ip.is_zero()
+            && ip.dst == s.ip
+            && s.udp_listen_port != 0
+            && udp.dst_port == s.udp_listen_port
+        {
+            s.arp.learn(ip.src, eth.src, now_ms)
+            let _ = udp_handle_rx(mut s.udp, ip, udp, s.rx_scratch)
+        }
+        return
+    }
+
+    if ip.proto == IP_PROTO_TCP && !s.ip.is_zero() {
+        s.dispatch_tcp(eth, ip, now_ms)
+    }
+}
+
+/// Broadcast a Gratuitous ARP announcement for `(s.mac, s.ip)` (handy on SoftAP boot).
+pub fn NetStack.send_gratuitous_arp(mut s: NetStack) -> bool needs { FrameDev } {
+    let len = build_gratuitous_arp(mut s.tx_scratch, s.mac, s.ip)
+    let ok = FrameDev.send_tx(s.tx_scratch, len)
+    if ok {
+        s.stats.tx_frames = s.stats.tx_frames.wrapping_add(1)
+    }
+    ok
+}
+
+/// Drain up to 32 RX frames, dispatch ARP/ICMP/DHCP/TCP, flush deferred RSTs,
+/// advance TCP timers, and transmit pending sliding-window TX segments.
+/// Returns the number of RX frames processed during this poll call.
+@overflow(wrap)
+pub fn NetStack.poll(mut s: NetStack) -> u32 needs { FrameDev } {
+    let now_ms = FrameDev.now_ms()
+
+    // 1. Flush any deferred RST frames queued by `abort_conn`.
+    for i in 0..MAX_CONNS {
+        if s.pending_rsts[i].valid {
+            let r = s.pending_rsts[i]
+            s.ip_id += 1
+            let _ = send_tcp_ctrl(
+                mut s.tx_scratch,
+                mut s.stats,
+                s.mac,
+                s.ip,
+                r.peer_mac,
+                r.peer_ip,
+                s.ip_id,
+                r.local_port,
+                r.peer_port,
+                r.seq,
+                r.ack,
+                TCP_RST | TCP_ACK,
+                0,
+                false,
+            )
+            s.pending_rsts[i] = PendingRst.empty()
+        }
+    }
+
+    // 2. Drive DHCPv4 client discovery/renewal if enabled (STA mode).
+    if s.dhcp_client.enabled {
+        s.ip_id += 1
+        let dhcp_len = dhcp_client_poll(
+            mut s.dhcp_client,
+            s.mac,
+            mut s.tx_scratch,
+            s.ip_id,
+            now_ms,
+        )
+        if dhcp_len > 0 {
+            if FrameDev.send_tx(s.tx_scratch, dhcp_len) {
+                s.stats.tx_frames += 1
+            }
+        }
+    }
+
+    // 3. Drain up to 32 incoming Ethernet frames.
+    let processed: u32 = 0
+    while processed < MAX_POLL_FRAMES {
+        let rx_len = FrameDev.poll_rx(mut s.rx_scratch)
+        if rx_len == 0 {
+            break
+        }
+        s.stats.rx_frames += 1
+        processed += 1
+        let clamped_len = min_u32(rx_len, MAX_FRAME.to_u32()).to_u64()
+        s.dispatch_frame(clamped_len, now_ms)
+    }
+
+    // 4. Flush any queued outgoing UDP datagrams immediately for low-latency voice audio.
+    if s.udp.tx_count > 0 {
+        let _ = udp_flush_tx(
+            mut s.udp,
+            s.arp,
+            s.dhcp_client,
+            s.mac,
+            s.ip,
+            mut s.tx_scratch,
+            mut s.stats,
+            mut s.ip_id,
+        )
+    }
+
+    // 5. Run TCP timers and sliding-window TX flush across all connection slots.
+    for i in 0..MAX_CONNS {
+        tcp_check_timers(
+            mut s.conns[i],
+            s.arp,
+            mut s.tx_scratch,
+            mut s.stats,
+            s.mac,
+            s.ip,
+            mut s.ip_id,
+            now_ms,
+        )
+        tcp_flush_tx(
+            mut s.conns[i],
+            s.arp,
+            mut s.tx_scratch,
+            mut s.stats,
+            s.mac,
+            s.ip,
+            mut s.ip_id,
+            now_ms,
+        )
+    }
+
+    s.sync_stats()
+    processed
+}
+
+/// True if `slot` holds an active `Established` or `CloseWait` TCP connection.
+pub fn NetStack.conn_is_open(s: NetStack, slot: u64) -> bool {
+    if slot >= MAX_CONNS {
+        return false
+    }
+    s.conns[slot].is_open()
+}
+
+/// True if the remote peer has sent `FIN` (`CloseWait` or later closing state).
+pub fn NetStack.conn_peer_closed(s: NetStack, slot: u64) -> bool {
+    if slot >= MAX_CONNS {
+        return false
+    }
+    s.conns[slot].peer_closed
+}
+
+/// Inspect the current `TcpState` of `slot`.
+pub fn NetStack.conn_state(s: NetStack, slot: u64) -> TcpState {
+    if slot >= MAX_CONNS {
+        return .Closed
+    }
+    s.conns[slot].state
+}
+
+/// Remote IPv4 address of `slot` (`0.0.0.0` if closed).
+pub fn NetStack.conn_peer_ip(s: NetStack, slot: u64) -> Ipv4Addr {
+    if slot >= MAX_CONNS {
+        return Ipv4Addr.ZERO
+    }
+    s.conns[slot].peer_ip
+}
+
+/// Remote TCP port of `slot` (`0` if closed).
+pub fn NetStack.conn_peer_port(s: NetStack, slot: u64) -> u16 {
+    if slot >= MAX_CONNS {
+        return 0
+    }
+    s.conns[slot].peer_port
+}
+
+/// Returns `true` exactly once when `slot` completes a 3-way handshake into `Established`.
+pub fn NetStack.take_accepted(mut s: NetStack, slot: u64) -> bool {
+    if slot >= MAX_CONNS {
+        return false
+    }
+    let v = s.conns[slot].just_accepted
+    s.conns[slot].just_accepted = false
+    v
+}
+
+/// Returns `true` exactly once when an established connection in `slot` closes or resets.
+pub fn NetStack.take_closed(mut s: NetStack, slot: u64) -> bool {
+    if slot >= MAX_CONNS {
+        return false
+    }
+    let v = s.conns[slot].just_closed
+    s.conns[slot].just_closed = false
+    v
+}
+
+/// Number of unread application bytes buffered in `slot`'s RX ring (`0..=2048`).
+pub fn NetStack.rx_available(s: NetStack, slot: u64) -> u32 {
+    if slot >= MAX_CONNS {
+        return 0
+    }
+    s.conns[slot].rx_len
+}
+
+/// Peek a single unread byte at `offset` in `slot`'s RX ring (`0` if out of bounds).
+@overflow(wrap)
+pub fn NetStack.rx_peek(s: NetStack, slot: u64, offset: u32) -> u8 {
+    if slot >= MAX_CONNS {
+        return 0
+    }
+    if offset >= s.conns[slot].rx_len {
+        return 0
+    }
+    let idx = (s.conns[slot].rx_head.to_u64() + offset.to_u64()) & RX_BUF_MASK
+    s.conns[slot].rx_buf[idx]
+}
+
+/// Read up to `min(max_len, dst.len())` bytes from `slot`'s RX ring into `dst`.
+@overflow(wrap)
+pub fn NetStack.rx_read(mut s: NetStack, slot: u64, mut dst: [u8], max_len: u32) -> u32 {
+    if slot >= MAX_CONNS {
+        return 0
+    }
+    let dst_cap = if dst.len() > RX_BUF_CAP {
+        RX_BUF_CAP.to_u32()
+    } else {
+        dst.len().to_u32()
+    }
+    let avail = s.conns[slot].rx_len
+    let count = min_u32(min_u32(max_len, dst_cap), avail)
+    if count == 0 {
+        return 0
+    }
+    let head = s.conns[slot].rx_head.to_u64()
+    let count_u64 = count.to_u64()
+    for i in 0..count_u64 {
+        let ring_idx = (head + i) & RX_BUF_MASK
+        dst[i] = s.conns[slot].rx_buf[ring_idx]
+    }
+    s.conns[slot].rx_head = ((head + count_u64) & RX_BUF_MASK).to_u32()
+    s.conns[slot].rx_len -= count
+    count
+}
+
+/// Discard `min(count, rx_available)` bytes from `slot`'s RX ring.
+@overflow(wrap)
+pub fn NetStack.rx_consume(mut s: NetStack, slot: u64, count: u32) -> u32 {
+    if slot >= MAX_CONNS {
+        return 0
+    }
+    let avail = s.conns[slot].rx_len
+    let n = min_u32(count, avail)
+    s.conns[slot].rx_head = ((s.conns[slot].rx_head.to_u64() + n.to_u64()) & RX_BUF_MASK).to_u32()
+    s.conns[slot].rx_len -= n
+    n
+}
+
+/// Free byte capacity remaining in `slot`'s TX ring (`0` if closing/closed).
+pub fn NetStack.tx_free(s: NetStack, slot: u64) -> u32 {
+    if slot >= MAX_CONNS || !s.conns[slot].is_writable() {
+        return 0
+    }
+    if s.conns[slot].tx_len >= TX_BUF_CAP.to_u32() {
+        0
+    } else {
+        TX_BUF_CAP.to_u32() - s.conns[slot].tx_len
+    }
+}
+
+/// True if any open TCP connection slot or UDP TX queue has pending TX bytes buffered.
+pub fn NetStack.has_pending_tx(s: NetStack) -> bool {
+    if s.udp.tx_count > 0 {
+        return true
+    }
+    for i in 0..MAX_CONNS {
+        if s.conns[i].is_open() && s.conns[i].tx_len > 0 {
+            return true
+        }
+    }
+    false
+}
+
+/// Enqueue up to `min(len, src.len(), tx_free)` bytes into `slot`'s TX ring.
+@overflow(wrap)
+pub fn NetStack.tx_write(mut s: NetStack, slot: u64, src: [u8], len: u32) -> u32 {
+    if slot >= MAX_CONNS || !s.conns[slot].is_writable() {
+        return 0
+    }
+    let src_cap = if src.len() > TX_BUF_CAP {
+        TX_BUF_CAP.to_u32()
+    } else {
+        src.len().to_u32()
+    }
+    let free = TX_BUF_CAP.to_u32() - s.conns[slot].tx_len
+    let count = min_u32(min_u32(len, src_cap), free)
+    if count == 0 {
+        return 0
+    }
+    let tail = s.conns[slot].tx_head.to_u64() + s.conns[slot].tx_len.to_u64()
+    let count_u64 = count.to_u64()
+    for i in 0..count_u64 {
+        let ring_idx = (tail + i) & TX_BUF_MASK
+        s.conns[slot].tx_buf[ring_idx] = src[i]
+    }
+    s.conns[slot].tx_len += count
+    count
+}
+
+/// Initiate graceful TCP FIN close on `slot` (sends FIN automatically once queued TX drains).
+pub fn NetStack.close_conn(mut s: NetStack, slot: u64) -> () {
+    if slot >= MAX_CONNS {
+        return
+    }
+    if s.conns[slot].state is .Established | .CloseWait | .SynReceived {
+        s.conns[slot].close_requested = true
+    }
+}
+
+/// Immediately abort `slot`, freeing the connection slot and queueing an `RST|ACK`
+/// transmitted on the next `NetStack.poll()`.
+pub fn NetStack.abort_conn(mut s: NetStack, slot: u64) -> () {
+    if slot >= MAX_CONNS {
+        return
+    }
+    if s.conns[slot].state != .Closed {
+        let dst_mac = conn_dst_mac(s.arp, s.conns[slot])
+        s.pending_rsts[slot] = PendingRst {
+            valid: true,
+            peer_mac: dst_mac,
+            peer_ip: s.conns[slot].peer_ip,
+            local_port: s.conns[slot].local_port,
+            peer_port: s.conns[slot].peer_port,
+            seq: s.conns[slot].snd_nxt,
+            ack: s.conns[slot].rcv_nxt,
+        }
+        tcp_reset_to_closed(mut s.conns[slot], false)
+        s.sync_stats()
+    }
+}
+
+/// Stateless no-op `FrameDev` layer used to verify freestanding wasm32 -> RV32IMAC LLVM IR lowering.
+pub layer NullFrameDev: FrameDev {
+    fn poll_rx(mut _dst: [u8]) -> u32 { 0 }
+    fn send_tx(_frame: [u8], _len: u32) -> bool { true }
+    fn now_ms() -> u64 { 0 }
+}
+
+/// Freestanding zero-heap IR smoke entrypoint (verifies `--release --emit ir --target wasm32-unknown-unknown`
+/// compiles the entire TCP/IP stack & socket API cleanly with zero std host traps or FFI imports).
+@overflow(wrap)
+pub fn ir_smoke() -> u8 {
+    provide { NullFrameDev } {
+        let mac = MacAddr.new(0x02, 0xB1, 0x00, 0xD0, 0x00, 0x01)
+        let ip = Ipv4Addr.new(192, 168, 4, 1)
+        let stack = NetStack.new(mac, ip, 25565)
+        stack.set_udp_port(UDP_PORT_VOICE)
+        let scratch: [u8; 64] = [0u8; 64]
+        let arp_req_len = build_arp_request(mut scratch, mac, ip, Ipv4Addr.new(192, 168, 4, 2))
+        let _ = stack.send_gratuitous_arp()
+        let n = stack.poll()
+        let udp_avail = stack.udp_rx_available()
+        let udp_dg = stack.udp_recv(mut scratch, 64)
+        let _ = stack.udp_send(Ipv4Addr.new(192, 168, 4, 2), 50000, UDP_PORT_VOICE, scratch, 4)
+        let _ = stack.udp_send_now(Ipv4Addr.new(192, 168, 4, 2), 50000, UDP_PORT_VOICE, scratch, 4)
+        let open: u32 = if stack.conn_is_open(0) { 1 } else { 0 }
+        let pclosed: u32 = if stack.conn_peer_closed(0) { 1 } else { 0 }
+        let st: u32 = if stack.conn_state(0) == .Closed { 0 } else { 1 }
+        let acc: u32 = if stack.take_accepted(0) { 1 } else { 0 }
+        let cls: u32 = if stack.take_closed(0) { 1 } else { 0 }
+        let pip = stack.conn_peer_ip(0).to_u32()
+        let pport = stack.conn_peer_port(0).to_u32()
+        let avail = stack.rx_available(0)
+        let pk = stack.rx_peek(0, 0).to_u32()
+        let rd = stack.rx_read(0, mut scratch, 64)
+        let tf = stack.tx_free(0)
+        let ptx: u32 = if stack.has_pending_tx() { 1 } else { 0 }
+        let wr = stack.tx_write(0, scratch, 4)
+        stack.close_conn(0)
+        stack.abort_conn(0)
+        let had_ip: u32 = if stack.has_ip() { 1 } else { 0 }
+        let ip_u32 = stack.ip_addr().to_u32()
+        stack.enable_dhcp_client()
+        let dhcp_poll = stack.poll()
+        let sum = arp_req_len + n + udp_avail + udp_dg.len + open + pclosed + st + acc + cls
+            + pip + pport + avail + pk + rd + tf + ptx + wr + stack.stats.tx_frames
+            + had_ip + ip_u32 + dhcp_poll
+        (sum & 0xFF).to_u8()
+    }
+}
+
+namespace blood_net.ir_smoke
+
+/// Standalone freestanding entry for `blood build blood_net.ir_smoke.main --release --emit ir --target wasm32-unknown-unknown`.
+pub fn main() -> u8 {
+    blood_net.ir_smoke()
+}

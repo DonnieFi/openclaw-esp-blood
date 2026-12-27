@@ -1,0 +1,152 @@
+namespace stream
+
+/// One connection, one pending event. Only the prefixes msg[0..n] and ctl[0..cn]
+/// hold current bytes; read a complete message only when event == 1.
+pub struct Decoder {
+    pub event: u8,
+    pub msg: [u8; 49152],
+    priv limit: u64,
+    pub n: u64,
+    pub ctl: [u8; 125],
+    pub cn: u64,
+    priv header: [u8; 4],
+    priv hn: u64,
+    priv left: u64,
+    priv fragmented: bool,
+}
+
+pub fn Decoder.new() -> Decoder {
+    Decoder {
+        event: 0, n: 0, ctl: [0; 125], cn: 0,
+        header: [0; 4], hn: 0, left: 0, fragmented: false, limit: 24576,
+        // Keep msg last: Blood 0.0.25 fills the result directly instead of
+        // materializing a second 48 KiB stack array, including at -Oz.
+        msg: [0; 49152],
+    }
+}
+
+/// The full gateway catalogue can exceed 24 KiB even on a node-only connection.
+/// Opt in while idle only. Preserve the profile across resets and reconnects.
+pub fn Decoder.gateway_profile(mut d: Decoder) -> () {
+    if d.event==0 && d.n==0 && d.hn==0 && d.left==0 && !d.fragmented {
+        d.limit=d.msg.len()
+    }
+}
+
+/// Start a fresh connection without copying or clearing the backing arrays.
+pub fn Decoder.reset(mut d: Decoder) {
+    d.event = 0
+    d.n = 0
+    d.cn = 0
+    d.hn = 0
+    d.left = 0
+    d.fragmented = false
+}
+
+/// Acknowledge a pending event. Ping/pong leave an unfinished message intact.
+pub fn Decoder.consume(mut d: Decoder) {
+    if d.event == 0 { return }
+    if d.event == 9 || d.event == 10 {
+        d.event = 0
+        d.cn = 0
+    } else {
+        d.reset()
+    }
+}
+
+// RFC 3629, scalar: the standard accelerated path emits WebAssembly SIMD
+// intrinsics unsupported by this pinned RISC-V backend. Keep the same validation.
+pub fn utf8(src: [u8]) -> bool {
+    let i: u64 = 0
+    while i < src.len() {
+        let c = src[i]
+        i += 1
+        if c < 128 { continue }
+        if c < 194 || c > 244 { return false }
+        let rest: u64 = if c<224 { 1 } else if c<240 { 2 } else { 3 }
+        if src.len()-i < rest { return false }
+        let second = src[i]
+        if (c==224 && second<160) || (c==237 && second>159) ||
+           (c==240 && second<144) || (c==244 && second>143) { return false }
+        for j in 0..rest {
+            let trail=src[i+j]
+            if trail<128 || trail>191 { return false }
+        }
+        i += rest
+    }
+    true
+}
+
+priv fn valid_close(payload: [u8]) -> bool {
+    if payload.len() == 0 { return true }
+    if payload.len() < 2 { return false }
+    let code = (payload[0].to_u64() << 8) | payload[1].to_u64()
+    if !((code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) ||
+         (code >= 3000 && code <= 4999)) { return false }
+    utf8(payload[2..payload.len()])
+}
+
+/// Consume up to one event: 1 text, 8 close, 9 ping, 10 pong, 255 error.
+/// Retain any unconsumed suffix. An outstanding event blocks further input.
+/// On close or error, stop processing this connection.
+pub fn Decoder.feed(mut d: Decoder, src: [u8]) -> u64 {
+    let pos: u64 = 0
+    while pos < src.len() && d.event == 0 {
+        if d.left == 0 {
+            // ws.parse validates the envelope even when the body is absent.
+            // Only status is contractual on incomplete frames, so decode the
+            // already validated length directly from the two or four bytes.
+            d.header[d.hn] = src[pos]
+            d.hn += 1
+            pos += 1
+            if d.hn == 1 || d.hn == 3 { continue }
+            if ws.parse(d.header[0..d.hn]).status < 0 {
+                d.event = 255
+                break
+            }
+            let op = d.header[0] & 15
+            if (op == 0 && !d.fragmented) || (op == 1 && d.fragmented) {
+                d.event = 255
+                break
+            }
+            let len = d.header[1].to_u64()
+            if len == 126 {
+                if d.hn == 2 { continue }
+                len = (d.header[2].to_u64() << 8) | d.header[3].to_u64()
+            }
+            if op < 8 && (d.n>d.limit || len > d.limit - d.n) {
+                d.event = 255
+                break
+            }
+            d.left = len
+        }
+
+        let op = d.header[0] & 15
+        let take = src.len() - pos
+        if take > d.left { take = d.left }
+        if op >= 8 {
+            for i in 0..take { d.ctl[d.cn+i] = src[pos+i] }
+            d.cn += take
+        } else {
+            for i in 0..take { d.msg[d.n+i] = src[pos+i] }
+            d.n += take
+        }
+        pos += take
+        d.left -= take
+        if d.left != 0 { break }
+
+        // Empty frames also reach this point, even at the end of a chunk.
+        d.hn = 0
+        if op >= 8 {
+            if op == 8 && !valid_close(d.ctl[0..d.cn]) { d.event = 255 }
+            else { d.event = op }
+        } else {
+            d.fragmented = (d.header[0] & 128) == 0
+            if !d.fragmented {
+                if utf8(d.msg[0..d.n]) { d.event = 1 }
+                else { d.event = 255 }
+            }
+        }
+    }
+    pos
+}

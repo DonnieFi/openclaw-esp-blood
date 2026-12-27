@@ -1,0 +1,252 @@
+namespace blood_net
+
+// Core types, constants, byte helpers, and hardware-abstracted `FrameDev` service
+// for `blood_net` — a pure-Blood, zero-`unsafe`, zero-heap-allocation TCP/IP stack.
+
+pub const MAX_FRAME: u64 = 1536
+pub const MAX_CONNS: u64 = 1
+pub const RX_BUF_CAP: u64 = 2048
+pub const RX_BUF_MASK: u64 = 2047
+pub const TX_BUF_CAP: u64 = 8192
+pub const TX_BUF_MASK: u64 = 8191
+pub const TCP_MSS: u16 = 1440
+
+pub const ETH_HDR_LEN: u64 = 14
+pub const ARP_LEN: u64 = 28
+pub const IPV4_MIN_HDR_LEN: u64 = 20
+pub const ICMP_HDR_LEN: u64 = 8
+pub const UDP_HDR_LEN: u64 = 8
+pub const TCP_MIN_HDR_LEN: u64 = 20
+
+pub const ETHERTYPE_IPV4: u16 = 0x0800
+pub const ETHERTYPE_ARP: u16 = 0x0806
+
+pub const IP_PROTO_ICMP: u8 = 1
+pub const IP_PROTO_TCP: u8 = 6
+pub const IP_PROTO_UDP: u8 = 17
+
+pub const UDP_PORT_VOICE: u16 = 24454
+pub const UDP_MAX_PAYLOAD: u64 = 512
+pub const UDP_RX_SLOTS: u64 = 2
+pub const UDP_TX_SLOTS: u64 = 4
+
+/// 6-byte IEEE 802 MAC address.
+@derive(Copy, Eq)
+pub struct MacAddr {
+    pub b: [u8; 6]
+}
+
+pub const MacAddr.BROADCAST: MacAddr = MacAddr { b: [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF] }
+pub const MacAddr.ZERO: MacAddr = MacAddr { b: [0, 0, 0, 0, 0, 0] }
+
+@inline
+pub fn MacAddr.new(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8) -> MacAddr {
+    MacAddr { b: [b0, b1, b2, b3, b4, b5] }
+}
+
+@inline
+pub fn MacAddr.is_broadcast(m: MacAddr) -> bool {
+    m.b[0] == 0xFF && m.b[1] == 0xFF && m.b[2] == 0xFF
+        && m.b[3] == 0xFF && m.b[4] == 0xFF && m.b[5] == 0xFF
+}
+
+@inline
+pub fn MacAddr.is_zero(m: MacAddr) -> bool {
+    m.b[0] == 0 && m.b[1] == 0 && m.b[2] == 0
+        && m.b[3] == 0 && m.b[4] == 0 && m.b[5] == 0
+}
+
+@inline
+pub fn MacAddr.is_multicast(m: MacAddr) -> bool {
+    (m.b[0] & 0x01) != 0
+}
+
+@inline @overflow(wrap)
+pub fn MacAddr.read_from(buf: [u8], off: u64) -> MacAddr
+    requires buf.len() >= 6 && off <= buf.len() - 6
+{
+    MacAddr {
+        b: [
+            buf[off],
+            buf[off + 1],
+            buf[off + 2],
+            buf[off + 3],
+            buf[off + 4],
+            buf[off + 5],
+        ]
+    }
+}
+
+@inline @overflow(wrap)
+pub fn MacAddr.write_to(m: MacAddr, mut buf: [u8], off: u64) -> ()
+    requires buf.len() >= 6 && off <= buf.len() - 6
+{
+    buf[off] = m.b[0]
+    buf[off + 1] = m.b[1]
+    buf[off + 2] = m.b[2]
+    buf[off + 3] = m.b[3]
+    buf[off + 4] = m.b[4]
+    buf[off + 5] = m.b[5]
+}
+
+/// 4-byte IPv4 address.
+@derive(Copy, Eq)
+pub struct Ipv4Addr {
+    pub b: [u8; 4]
+}
+
+pub const Ipv4Addr.BROADCAST: Ipv4Addr = Ipv4Addr { b: [255, 255, 255, 255] }
+pub const Ipv4Addr.ZERO: Ipv4Addr = Ipv4Addr { b: [0, 0, 0, 0] }
+
+@inline
+pub fn Ipv4Addr.new(a: u8, b: u8, c: u8, d: u8) -> Ipv4Addr {
+    Ipv4Addr { b: [a, b, c, d] }
+}
+
+@inline @overflow(wrap)
+pub fn Ipv4Addr.to_u32(ip: Ipv4Addr) -> u32 {
+    (ip.b[0].to_u32() << 24)
+        | (ip.b[1].to_u32() << 16)
+        | (ip.b[2].to_u32() << 8)
+        | ip.b[3].to_u32()
+}
+
+@inline @overflow(wrap)
+pub fn Ipv4Addr.from_u32(v: u32) -> Ipv4Addr {
+    Ipv4Addr {
+        b: [
+            ((v >> 24) & 0xFF).to_u8(),
+            ((v >> 16) & 0xFF).to_u8(),
+            ((v >> 8) & 0xFF).to_u8(),
+            (v & 0xFF).to_u8(),
+        ]
+    }
+}
+
+@inline
+pub fn Ipv4Addr.is_broadcast(ip: Ipv4Addr) -> bool {
+    ip.b[0] == 255 && ip.b[1] == 255 && ip.b[2] == 255 && ip.b[3] == 255
+}
+
+@inline
+pub fn Ipv4Addr.is_zero(ip: Ipv4Addr) -> bool {
+    ip.b[0] == 0 && ip.b[1] == 0 && ip.b[2] == 0 && ip.b[3] == 0
+}
+
+@inline @overflow(wrap)
+pub fn Ipv4Addr.read_from(buf: [u8], off: u64) -> Ipv4Addr
+    requires buf.len() >= 4 && off <= buf.len() - 4
+{
+    Ipv4Addr {
+        b: [
+            buf[off],
+            buf[off + 1],
+            buf[off + 2],
+            buf[off + 3],
+        ]
+    }
+}
+
+@inline @overflow(wrap)
+pub fn Ipv4Addr.write_to(ip: Ipv4Addr, mut buf: [u8], off: u64) -> ()
+    requires buf.len() >= 4 && off <= buf.len() - 4
+{
+    buf[off] = ip.b[0]
+    buf[off + 1] = ip.b[1]
+    buf[off + 2] = ip.b[2]
+    buf[off + 3] = ip.b[3]
+}
+
+/// Hardware-abstracted L2 Ethernet frame device & millisecond monotonic clock.
+///
+/// On ESP32-C6, implemented over Wi-Fi SoftAP L2 raw frames + SysTimer;
+/// on host tests, implemented via a deterministic zero-heap in-memory loopback layer.
+pub shareable service FrameDev {
+    fn poll_rx(mut dst: [u8]) -> u32
+    fn send_tx(frame: [u8], len: u32) -> bool
+    fn now_ms() -> u64
+}
+
+/// Network telemetry counters (designed for live OLED HUD & UART status).
+@derive(Copy, Eq)
+pub struct NetStats {
+    pub rx_frames: u32
+    pub tx_frames: u32
+    pub pings_replied: u32
+    pub dhcp_leases: u32
+    pub active_conns: u32
+    pub rx_bytes: u64
+    pub tx_bytes: u64
+}
+
+@inline
+pub fn NetStats.zero() -> NetStats {
+    NetStats {
+        rx_frames: 0,
+        tx_frames: 0,
+        pings_replied: 0,
+        dhcp_leases: 0,
+        active_conns: 0,
+        rx_bytes: 0,
+        tx_bytes: 0,
+    }
+}
+
+/// Read a big-endian `u16` at `buf[off..off+2]` with BIR-proven bounds elimination.
+@inline @overflow(wrap)
+pub fn read_u16_be(buf: [u8], off: u64) -> u16
+    requires buf.len() >= 2 && off <= buf.len() - 2
+{
+    (buf[off].to_u16() << 8) | buf[off + 1].to_u16()
+}
+
+/// Read a big-endian `u32` at `buf[off..off+4]` with BIR-proven bounds elimination.
+@inline @overflow(wrap)
+pub fn read_u32_be(buf: [u8], off: u64) -> u32
+    requires buf.len() >= 4 && off <= buf.len() - 4
+{
+    (buf[off].to_u32() << 24)
+        | (buf[off + 1].to_u32() << 16)
+        | (buf[off + 2].to_u32() << 8)
+        | buf[off + 3].to_u32()
+}
+
+/// Write a big-endian `u16` at `buf[off..off+2]` with BIR-proven bounds elimination.
+@inline @overflow(wrap)
+pub fn write_u16_be(mut buf: [u8], off: u64, val: u16) -> ()
+    requires buf.len() >= 2 && off <= buf.len() - 2
+{
+    buf[off] = ((val >> 8) & 0xFF).to_u8()
+    buf[off + 1] = (val & 0xFF).to_u8()
+}
+
+/// Write a big-endian `u32` at `buf[off..off+4]` with BIR-proven bounds elimination.
+@inline @overflow(wrap)
+pub fn write_u32_be(mut buf: [u8], off: u64, val: u32) -> ()
+    requires buf.len() >= 4 && off <= buf.len() - 4
+{
+    buf[off] = ((val >> 24) & 0xFF).to_u8()
+    buf[off + 1] = ((val >> 16) & 0xFF).to_u8()
+    buf[off + 2] = ((val >> 8) & 0xFF).to_u8()
+    buf[off + 3] = (val & 0xFF).to_u8()
+}
+
+@inline
+priv fn min_u32(a: u32, b: u32) -> u32 {
+    if a < b { a } else { b }
+}
+
+@inline
+priv fn max_u32(a: u32, b: u32) -> u32 {
+    if a > b { a } else { b }
+}
+
+@inline
+priv fn min_u16(a: u16, b: u16) -> u16 {
+    if a < b { a } else { b }
+}
+
+@inline
+priv fn max_u16(a: u16, b: u16) -> u16 {
+    if a > b { a } else { b }
+}

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Blue Eyes · The OpenClaw node in Blood</title>
+<style>
+:root{--ink:#122339;--muted:#425671;--navy:#0c2139;--sky:#2165b3;--mint:#006750;--paper:#f3f6fa;--line:#c6d1df;--red:#db382f;--blue:#1469e9;--orange:#ea7715;--green:#00955b;--off:#dae3ec}
+*{box-sizing:border-box}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;margin:0;background:#d6e1ee;color:var(--ink);line-height:1.42}
+main{max-width:1120px;background:var(--paper);margin:auto;padding:35px 42px 29px}
+p,h1,h2,h3,ol,figure{margin:0}
+header,.band,.foot,.top,.badge,.entry,.sub,.proof,.caps,.clock,.eyebox,.preview{display:flex;align-items:center}
+header,.top,.sub,.foot{justify-content:space-between;gap:18px}
+header{margin-bottom:18px}
+.logo,.label,.num,small,.chip,button,.flag,.clock,.bartext{font-size:13px;font-weight:750;letter-spacing:.085em;text-transform:uppercase}
+.logo{color:#155285}.label,.clock,small{color:var(--muted)}
+.band{border-radius:22px;background:var(--navy);color:white;padding:31px 34px;gap:26px;justify-content:space-between}
+.band h1{font-size:clamp(30px,4.7vw,52px);line-height:1.06;letter-spacing:-.043em;margin:9px 0 13px}
+.band p{font-size:18px;color:#dce9f8;max-width:660px}
+.band .label{color:#80ded9}
+.eyebox{flex:none;justify-content:center;position:relative;gap:19px;padding:21px 23px 26px;border-radius:24px;background:#142f4d;border:2px solid #2d4b69}
+.eyebox:after{content:"";position:absolute;bottom:8px;width:29px;height:7px;border:2px solid #7691aa;border-radius:4px}
+.eye{display:block;width:68px;height:68px;border:5px solid #7a95ae;border-radius:50%;background:#101d2e;box-shadow:inset 0 0 0 5px #163656;position:relative}
+.eye:before{content:"";position:absolute;inset:9px;background:var(--blue);border-radius:50%;box-shadow:0 0 18px #318affb3}
+.eye:after{content:"";position:absolute;left:15px;top:14px;width:12px;height:12px;background:#c1eafb;border-radius:50%}
+.flag{color:#006750}.badge{padding:13px 20px;gap:19px;background:#def6ef;border:1px solid #9bd8c7;border-radius:13px;margin:15px 0 19px;font-size:15.5px;color:#12483f}
+h2{font-size:25px;letter-spacing:-.033em;line-height:1.2}
+h3{letter-spacing:-.02em;font-size:18px;margin:3px 0 5px}
+.top{margin:23px 0 12px}
+.chip{color:#155285;background:#e0efff;padding:5px 10px;border-radius:8px;letter-spacing:.045em}
+.box{background:#fff;border:1px solid var(--line);border-radius:15px;padding:17px 19px}
+.route{display:grid;grid-template-columns:1fr 36px 1fr 36px 1fr;align-items:stretch}
+.route .node{position:relative;padding:17px 18px;border-radius:13px;border:1px solid #bbcade;background:#fff}
+.route p,.box p,.proof p{font-size:15px;color:var(--muted)}
+.num{color:var(--sky);letter-spacing:.06em}
+.arrow{display:grid;place-items:center;font-size:24px;font-weight:600;color:#50708f}
+.branch{padding:11px 17px;display:flex;gap:12px;align-items:center;color:#254f6d;font-size:15.5px;justify-content:center}
+.branch b{font-weight:750}
+.onboard{border:1px solid #8cc7c1;border-radius:17px;background:#e3f4f1;padding:15px 17px 12px}
+.onboard .node{border-color:#a9cec9}.onboard .num,.onboard .label{color:var(--mint)}.onboard .label{margin:0 0 10px 1px}
+.onboard .sub{font-size:14.5px;padding:11px 1px 0;color:#234e4b}
+code,.mono{font:600 .91em ui-monospace,SFMono-Regular,Consolas,monospace}
+.clock{font-variant-numeric:tabular-nums;letter-spacing:.045em}
+ol{padding:0;list-style:none}
+.timeline{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+.step{border-radius:11px;background:#fff;border:1px solid var(--line);text-align:center;padding:12px 0 10px;line-height:1.24}
+.step strong{font-size:14px;display:block;margin-bottom:5px}
+.step span{font-size:14px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.pair{display:flex;justify-content:center;gap:7px;margin:0 auto 9px}
+.pair i,.preview i{background:var(--c);border:1px solid #12233928;box-shadow:inset 0 -3px #00132612;width:25px;height:25px;border-radius:50%}
+.step[aria-current=true]{outline:3px solid #17629a;outline-offset:1px}
+.demo{margin:10px 0;display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:38px}
+button{border:none;background:#145898;border-radius:8px;padding:10px 15px;color:white;cursor:pointer;letter-spacing:.04em}
+button:hover,button:focus-visible{background:#103963}
+.preview{gap:7px}.preview i{--c:var(--off);width:29px;height:29px}
+#ann{font-size:14px;color:var(--muted)}
+.compare{display:grid;grid-template-columns:1.12fr 1fr;gap:14px}
+.compare .box h3{margin:0 0 5px;color:#163856}
+.bar{height:10px;border-radius:4px;background:#edf2f7;margin-top:4px;overflow:hidden}
+.bar i{display:block;border-radius:4px;background:#7991b0;height:100%}
+.bar .short{background:#007e72}
+.bartext{display:flex;justify-content:space-between;font-size:13px;letter-spacing:.032em;color:#3e536e;margin-top:9px}
+.bartext strong{color:var(--ink)}
+.proof{display:grid;grid-template-columns:repeat(3,1fr);gap:21px;margin:18px 0}
+.proof section{align-self:stretch;padding-left:13px;border-left:3px solid #94a9bf}
+.proof strong{display:block;font-size:21px;letter-spacing:-.032em;margin:0 0 2px}
+.proof p{font-size:14.5px}
+.line{border-top:1px solid var(--line);padding-top:12px}
+.line p{font-size:14px;color:var(--muted)}
+.line b,.box b{color:#233a54}
+.foot{margin-top:11px;font-size:12px;color:var(--muted)}
+@media screen and (max-width:760px){
+main{padding:18px}.band{padding:23px}.band p{font-size:16px}.eyebox{display:none}
+header,.top,.sub,.foot,.badge{flex-wrap:wrap;gap:7px}
+h2{font-size:22px}.route,.proof,.compare{grid-template-columns:1fr}.arrow{transform:rotate(90deg);height:33px}.route .node{padding:14px}.branch{font-size:14px;align-items:start;padding:13px 0}.onboard{padding:13px}.timeline{grid-template-columns:repeat(2,1fr)}.proof{gap:14px}.step:last-child{grid-column:1/-1}.foot{overflow-wrap:anywhere}.logo,.label,small{font-size:11.5px}.chip{font-size:11px}.badge{padding:12px}}
+@page{size:1120px 1600px;margin:0}
+@media print{
+html,body,main{width:1120px;margin:0;background:var(--paper);print-color-adjust:exact;-webkit-print-color-adjust:exact}
+main{padding:32px 43px}.demo{display:none}.top{margin-top:22px}.proof{margin:21px 0}.step[aria-current=true]{outline:0}
+}
+</style>
+</head>
+<body><main>
+<header><div class="logo">Blue Eyes &nbsp; / &nbsp; Bench notes &nbsp; 10</div><small>27 Dec 2026 · ESP32-C6 · 4 MiB</small></header>
+<div class="band">
+  <div><div class="label">Reil Industrial · Blue Eyes Blood</div><h1>From chat to two LEDs</h1>
+  <p>The node application is written in Blood. One chat command sends the whole pattern. The board times each colour change itself.</p></div>
+  <div class="eyebox" aria-hidden="true"><i class="eye"></i><i class="eye"></i></div>
+</div>
+<div class="badge"><span class="flag">Hardware verified</span><span><b>Paired and connected.</b> 18:04 Halifax · 25/25 Gateway calls · 4 shows · 22 frames · 0 LED faults.</span></div>
+<div class="top"><h2>How a command travels</h2><div class="chip">Device path · no Python relay</div></div>
+<div class="route">
+  <section class="node"><div class="num">01 &nbsp; Chat</div><h3>“Play our callsign.”</h3><p>Or describe colours, hold times and repeats for a new pattern.</p></section><div class="arrow" aria-hidden="true">→</div>
+  <section class="node"><div class="num">02 &nbsp; OpenClaw</div><h3>Send one request</h3><p>The Gateway addresses the paired node. The LED command is <code>gpio.write</code> on pin 8.</p></section><div class="arrow" aria-hidden="true">→</div>
+  <section class="node"><div class="num">03 &nbsp; Network</div><h3>Use the signed session</h3><p>The C6 signs a challenge. A WebSocket carries the command over the trusted lab LAN.</p></section>
+</div>
+<div class="branch"><b>↓ &nbsp; The board receives the request</b> <span>Onboard BOOT can also start the callsign locally at step 05.</span></div>
+<div class="onboard">
+  <div class="label">On the chip &nbsp; / &nbsp; Blood application</div>
+  <div class="route">
+    <section class="node"><div class="num">04 &nbsp; Check</div><h3>Is this for me?</h3><p>Check the node ID, command, pin and timing. Reject invalid requests and avoid duplicate playback.</p></section><div class="arrow" aria-hidden="true">→</div>
+    <section class="node"><div class="num">05 &nbsp; Play</div><h3>Choose each frame</h3><p>The player picks both colours and the hold time. A custom sequence can have up to 24 steps and run up to 30 seconds.</p></section><div class="arrow" aria-hidden="true">→</div>
+    <section class="node"><div class="num">06 &nbsp; Output</div><h3>Drive both pixels</h3><p>Blood writes timed GRB bits to the C6’s RMT peripheral on GPIO8. After the last frame it clears both eyes.</p></section>
+  </div>
+  <div class="sub"><b>↩ &nbsp; The first reply says “accepted.”</b><span><code>device.status</code> reports completion, frames and faults separately.</span></div>
+</div>
+<div class="top"><h2>Our callsign</h2><div class="clock">Pixel 0 / 1 in wire order &nbsp; · &nbsp; 8.00 s target &nbsp; · &nbsp; then off</div></div>
+<ol class="timeline" aria-label="Signature in wire order: pixel zero, then pixel one">
+  <li class="step" data-ms="1500"><div class="pair"><i style="--c:var(--red)"></i><i style="--c:var(--red)"></i></div><strong>Both red</strong><span>1.50 s</span></li>
+  <li class="step" data-ms="1500"><div class="pair"><i style="--c:var(--blue)"></i><i style="--c:var(--blue)"></i></div><strong>Both blue</strong><span>1.50 s</span></li>
+  <li class="step" data-ms="1250"><div class="pair"><i style="--c:var(--orange)"></i><i style="--c:var(--green)"></i></div><strong>Orange / green</strong><span>1.25 s</span></li>
+  <li class="step" data-ms="1250"><div class="pair"><i style="--c:var(--green)"></i><i style="--c:var(--orange)"></i></div><strong>Green / orange</strong><span>1.25 s</span></li>
+  <li class="step" data-ms="1250"><div class="pair"><i style="--c:var(--orange)"></i><i style="--c:var(--green)"></i></div><strong>Orange / green</strong><span>1.25 s</span></li>
+  <li class="step" data-ms="1250"><div class="pair"><i style="--c:var(--green)"></i><i style="--c:var(--orange)"></i></div><strong>Green / orange</strong><span>1.25 s</span></li>
+  <li class="step" data-ms="0"><div class="pair"><i style="--c:var(--off)"></i><i style="--c:var(--off)"></i></div><strong>Both off</strong><span>End</span></li>
+</ol>
+<div class="demo"><button type="button" id="play">Preview callsign</button><div class="preview" aria-hidden="true"><i></i><i></i></div><div id="ann" role="status">Screen only · does not contact the board</div></div>
+<div class="top"><h2>What we measured</h2><div class="clock">Stock v1.4.1 &nbsp; / &nbsp; native10</div></div>
+<div class="compare">
+  <section class="box"><h3>601,664 fewer application bytes</h3><p>43.2% smaller in the same 1,536,000-byte slot. The feature sets differ. This is not a speed measurement.</p>
+  <div class="bartext">Stock C <strong>1,392,032 B</strong></div><div class="bar"><i style="width:90.6271%"></i></div>
+  <div class="bartext">Native Blood <strong>790,368 B</strong></div><div class="bar"><i class="short" style="width:51.45625%"></i></div></section>
+  <section class="box"><h3>How the board got online</h3><p>The Gateway sent a <b>34,513-byte</b> welcome. The old limit was 24,576 bytes. Native10 accepts up to 49,152. On the real C6, signing took <b>64 ms</b>. From Wi-Fi ready to the signed session took <b>1.201 s</b>. This was not a cold boot.</p></section>
+</div>
+<div class="proof">
+  <section><strong>8.006 s · chat</strong><p>One Gateway write started the six-frame callsign. A later status read confirmed both eyes were off.</p></section>
+  <section><strong>1.205 s · custom</strong><p>One message swapped cyan and magenta twice. The board timed all four frames locally.</p></section>
+  <section><strong>8.004 / 8.003 s · BOOT</strong><p>Two physical button presses. On video, first red to off took 240 frame intervals at 30 fps.</p></section>
+</div>
+<div class="line"><p><b>Where Blood stops.</b> Blood Anything helped port two functions. The node, network stack above the radio and LED player are Blood. No stock C node, FreeRTOS or lwIP. The bootloader, C/assembly runtime and Espressif radio binaries remain. REA checked the ELF and a synthetic flash layout. Trusted LAN only: the WebSocket is not encrypted.</p></div>
+<div class="foot"><span>OpenClaw 2026.12.24-beta.1 &nbsp; · &nbsp; Blood 0.0.25 &nbsp; · &nbsp; Blood Anything 0.3.0 &nbsp; · &nbsp; REA 7.1.0</span><span class="mono">native10 · 0b1d2553d981</span></div>
+</main>
+<script>
+const btn=document.querySelector('#play'), steps=[...document.querySelectorAll('.step')], dots=[...document.querySelectorAll('.preview i')], note=document.querySelector('#ann');
+let id=0,start=0;
+function draw(index){steps.forEach((el,k)=>el.setAttribute('aria-current',k===index?'true':'false'));const row=steps[index];row.querySelectorAll('i').forEach((el,k)=>dots[k].style.backgroundColor=getComputedStyle(el).backgroundColor);note.textContent=row.querySelector('strong').textContent+' · screen preview only';}
+function end(){clearTimeout(id);id=0;draw(6);btn.textContent='Preview callsign';}
+function tick(){let elapsed=performance.now()-start,total=0;for(let i=0;i<6;i++){total+=Number(steps[i].dataset.ms);if(elapsed<total){draw(i);id=setTimeout(tick,Math.ceil(total-elapsed));return;}}end();}
+btn.addEventListener('click',()=>{if(id){end();return;}start=performance.now();btn.textContent='Stop preview';tick();});
+</script>
+</body>
+</html>

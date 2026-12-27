@@ -1,0 +1,99 @@
+namespace eyes
+
+// Protocol v3 device signature shared by gateway protocol versions 3 and 4.
+// Use the Blood standard library for each cryptographic operation.
+pub fn node_id(key: [u8;32]) -> [u8;64] {
+    let hash = std.crypto.sha256(key)
+    let tab = b"0123456789abcdef"
+    let id: [u8;64] = [0;64]
+    for i in 0..32 {
+        id[i*2] = tab[(hash[i]>>4).to_u64()]
+        id[i*2+1] = tab[(hash[i]&15).to_u64()]
+    }
+    id
+}
+priv fn Out.b64url(mut w: Out, src: [u8]) {
+    if src.len()!=32 && src.len()!=64 { w.failed=true; return }
+    let tmp: [u8;88] = [0;88]
+    let _ = ws.encode64(src,mut tmp)
+    let n: u64 = if src.len()==32 { 43 } else { 86 }
+    for i in 0..n {
+        let c = tmp[i]
+        if c==43 { w.add(45) } else if c==47 { w.add(95) } else { w.add(c) }
+    }
+}
+
+pub fn connect(mut w: Out, seed: [u8;32], token: [u8], bootstrap: bool, nonce: [u8], ts: u64) -> bool {
+    w.reset()
+    if !ascii_token(token) || !ascii_token(nonce) || nonce.len()>128 || ts==0 { return false }
+    let pk = std.crypto.ed25519_public(seed)
+    let id = node_id(pk)
+    w.text("v3|")
+    w.text(id)
+    w.text("|node-host|node|node||")
+    w.num(ts)
+    w.add(124)
+    w.text(token)
+    w.add(124)
+    w.text(nonce)
+    w.text("|esp32|esp32")
+    if w.failed { return false }
+    let signature = std.crypto.ed25519_sign_bytes(seed,w.b[..w.len])
+    w.reset()
+    w.text(b"{\"type\":\"req\",\"id\":\"b0\",\"method\":\"connect\",\"params\":{\"minProtocol\":3,\"maxProtocol\":4,")
+    w.text(b"\"client\":{\"id\":\"node-host\",\"displayName\":\"Blue Eyes Blood\",\"version\":\"0.1.0\",")
+    w.text(b"\"platform\":\"esp32\",\"deviceFamily\":\"ESP32\",\"modelIdentifier\":\"esp32c6\",\"mode\":\"node\"},")
+    w.text(b"\"role\":\"node\",\"scopes\":[],\"caps\":[\"device\",\"wifi\",\"gpio\"],")
+    w.text(b"\"commands\":[\"device.info\",\"device.status\",\"wifi.status\",\"gpio.mode\",\"gpio.read\",\"gpio.write\"],")
+    w.text(b"\"userAgent\":\"blue-eyes-blood/0.1.0\",\"locale\":\"en-US\",\"auth\":{")
+    if bootstrap { w.text(b"\"bootstrapToken\":") } else { w.text(b"\"deviceToken\":") }
+    w.quoted(token)
+    w.text(b"},\"device\":{\"id\":")
+    w.quoted(id)
+    w.text(b",\"publicKey\":\"")
+    w.b64url(pk)
+    w.text(b"\",\"signature\":\"")
+    w.b64url(signature)
+    w.text(b"\",\"signedAt\":")
+    w.num(ts)
+    w.text(b",\"nonce\":")
+    w.quoted(nonce)
+    w.text("}}}")
+    !w.failed
+}
+
+pub fn challenge(mut w: Out, seed: [u8;32], token: [u8], bootstrap: bool, payload: [u8]) -> bool {
+    let nonce: [u8;128] = [0;128]
+    let n = field(payload,"nonce").decode(payload,mut nonce)
+    if n<=0 { return false }
+    let ts = field(payload,"ts").uint(payload,0)
+    connect(mut w,seed,token,bootstrap,nonce[..n.to_u64()],ts)
+}
+
+pub fn Span.raw(s: Span, src: [u8], bytes: [u8]) -> bool {
+    !s.empty() && s.hi<=src.len() && same(src[s.lo..s.hi],bytes)
+}
+
+// All callers dispatch to this method only in the await-hello state.
+// 0: no rotation, -1: failure. A successful bootstrap must supply a node token.
+pub fn hello(msg: [u8], mut token: [u8]) -> i32 {
+    if !field(msg,"id").is_text(msg,"b0") || !field(msg,"type").is_text(msg,"res") || !field(msg,"ok").raw(msg,"true") { return -1 }
+    let s = field(msg,"payload")
+    if s.empty() { return -1 }
+    let p = msg[s.lo..s.hi]
+    if !field(p,"type").is_text(p,"hello-ok") { return -1 }
+    let version = field(p,"protocol").uint(p,0)
+    if version<3 || version>4 { return -1 }
+    let a = field(p,"auth")
+    // The protocol requires an explicit authority, even on a resumed login.
+    // field() returns empty for missing or duplicate keys: fail closed.
+    if a.empty() { return -1 }
+    let auth = p[a.lo..a.hi]
+    let role = field(auth,"role")
+    if !role.is_text(auth,"node") { return -1 }
+    let t = field(auth,"deviceToken")
+    if t.empty() { return 0 }
+    let n = t.decode(auth,mut token)
+    if n<=0 || !ascii_token(token[..n.to_u64()]) { return -1 }
+    n
+}

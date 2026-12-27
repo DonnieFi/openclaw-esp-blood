@@ -1,0 +1,30 @@
+pub fn port(a0: i64, a1: i64) -> i64 {
+    if (a0 < 0) {
+        return 0
+    }
+    if (a0 > 5) {
+        return 0
+    }
+    if (a1 < 0) {
+        return 0
+    }
+    if (a1 > 2) {
+        return 0
+    }
+    if (a1 == 2) {
+        return (if (a0 < 2) { 1500 } else { 1250 })
+    }
+    if (a0 == 0) {
+        return 6291456
+    }
+    if (a0 == 1) {
+        return 96
+    }
+    if (a0 == 2) {
+        return (if (a1 == 0) { 6298112 } else { 12288 })
+    }
+    if (a0 == 4) {
+        return (if (a1 == 0) { 6298112 } else { 12288 })
+    }
+    return (if (a1 == 0) { 12288 } else { 6298112 })
+}

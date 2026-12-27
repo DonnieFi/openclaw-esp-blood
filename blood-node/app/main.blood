@@ -1,0 +1,15 @@
+namespace blue
+pub fn main() -> u8 {
+    provide { blue.Radio, blue.Frames, lamps.Reg } {
+        // First application operation after blood-esp's early C6 clock setup.
+        let active=active_clock_profile()
+        mark("boot",1)
+        if !active { mark("pmu_fail",1); return 3 }
+        let player=eyes.Player.new()
+        let cfg=Settings.new()
+        if !cfg.setup() { return 1 }
+        lamps.init()
+        if !cfg.associate() { return 2 }
+        run(mut cfg,mut player)
+    }
+}

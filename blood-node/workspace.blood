@@ -1,0 +1,10 @@
+Workspace {
+    members: [
+        "generated/blood_net"
+        "core"
+        "led"
+        "ws"
+        "stream"
+        "app"
+    ]
+}

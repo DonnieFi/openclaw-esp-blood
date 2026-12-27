@@ -1,0 +1,199 @@
+namespace eyes
+
+// Telemetry is populated by the target's live loop. Never serialize provisioning state.
+pub struct Stats {
+    pub ip: [u8;4]
+    pub uptime: u64
+    pub ready: u64
+    pub freeHeap: u32
+    pub allocations: u32
+    pub reconnects: u64
+    pub sessions: u64
+    pub calls: u64
+    pub errors: u64
+    pub rx: u64
+    pub tx: u64
+    pub signMs: u64
+    pub helloBytes: u64
+    pub maxGap: u64
+    pub pressed: bool
+    pub saved: bool
+    pub old: [u8;384]
+    pub lengths: [u64;4]
+    pub cursor: u64
+}
+
+pub fn Stats.new() -> Stats {
+    Stats { ip:[0;4], uptime:0, ready:0, freeHeap:0, allocations:0, reconnects:0, sessions:0,
+        calls:0, errors:0, rx:0, tx:0, signMs:0, helloBytes:0, maxGap:0, pressed:false, saved:false,
+        old:[0;384], lengths:[0;4], cursor:0 }
+}
+priv fn Stats.seen(s: Stats, id: [u8]) -> bool {
+    for i in 0..4 {
+        if s.lengths[i]==id.len() && same(id,s.old[i*96..i*96+id.len()]) { return true }
+    }
+    false
+}
+priv fn Stats.remember(mut s: Stats, id: [u8]) {
+    for j in 0..id.len() { s.old[s.cursor*96+j] = id[j] }
+    s.lengths[s.cursor] = id.len()
+    s.cursor = (s.cursor+1)%4
+}
+
+priv fn Out.metric(mut w: Out, key: [u8], value: u64) {
+    w.add(44)
+    w.quoted(key)
+    w.add(58)
+    w.num(value)
+}
+
+priv fn status(mut w: Out, s: Stats, p: Player) {
+    w.text(b"{\"firmware\":\"blue-eyes-blood/0.1.0\",\"uptimeMs\":")
+    w.num(s.uptime)
+    w.metric("sessionAtMs",s.ready)
+    w.metric("wifiFreeHeap",s.freeHeap.to_u64())
+    w.metric("bloodHeapAllocs",s.allocations.to_u64())
+    w.metric("reconnects",s.reconnects)
+    w.metric("sessions",s.sessions)
+    w.metric("invocations",s.calls)
+    w.metric("errors",s.errors)
+    w.metric("rxBytes",s.rx)
+    w.metric("txBytes",s.tx)
+    w.metric("signMs",s.signMs)
+    w.metric("helloBytes",s.helloBytes)
+    w.metric("maxLoopGapMs",s.maxGap)
+    w.text(b",\"sessionSaved\":")
+    w.truth(s.saved)
+    w.text(b",\"led\":{\"active\":")
+    w.truth(p.active)
+    w.metric("source",p.source.to_u64())
+    w.metric("runs",p.runs)
+    w.metric("completed",p.completed)
+    w.metric("buttons",p.buttons)
+    w.metric("frames",p.frames)
+    w.metric("faults",p.faults)
+    w.metric("lastDurationMs",p.elapsed)
+    w.metric("maxSlipMs",p.longestSlip)
+    w.metric("left",p.left.to_u64())
+    w.metric("right",p.right.to_u64())
+    w.text("}}")
+}
+
+priv fn write_eyes(mut out: Out, mut p: Player, args: [u8], now: u64) -> u8 {
+    if field(args,"pin").uint(args,99)!=8 || field(args,"level").uint(args,99)!=0 { return 1 }
+    let wave = field(args,"waveform")
+    if wave.is_text(args,"blue-eyes-stop") {
+        p.stop()
+        out.text(b"{\"pin\":8,\"level\":0,\"stopping\":true}")
+        return 0
+    }
+    if p.active { return 2 }
+    if wave.is_text(args,"blue-eyes-v1") {
+        if !p.callsign(false,now) { return 2 }
+    } else if wave.is_text(args,"blue-eyes-v2") {
+        let data: [u8;384] = [0;384]
+        let n = field(args,"frames").decode(args,mut data)
+        let repeat = field(args,"repeat").uint(args,0)
+        if n<=0 || !p.custom(data[..n.to_u64()],repeat,now) { return 1 }
+    } else { return 1 }
+    out.text(b"{\"pin\":8,\"level\":0,\"accepted\":true,\"waveform\":")
+    out.text(args[wave.lo..wave.hi])
+    out.metric("run",p.runs)
+    out.metric("frames",p.total)
+    out.add(125)
+    0
+}
+
+priv fn dispatch(mut out: Out, mut p: Player, mut s: Stats, cmd: Span, request: [u8], args: [u8], key: [u8]) -> u8 {
+    if cmd.is_text(request,"device.info") {
+        out.text(b"{\"name\":\"Blue Eyes Blood\",\"platform\":\"esp32\",\"deviceFamily\":\"ESP32\",\"modelIdentifier\":\"esp32c6\",")
+        out.text(b"\"systemName\":\"blood-esp\",\"systemVersion\":\"39098ca5\",\"appVersion\":\"0.1.0\",\"applicationLanguage\":\"Blood\",\"board\":\"Reil Industrial Blue Eyes\"}")
+        return 0
+    }
+    if cmd.is_text(request,"device.status") {
+        status(mut out,s,p)
+        return 0
+    }
+    if cmd.is_text(request,"wifi.status") {
+        out.text(b"{\"connected\":true,\"ip\":\"")
+        out.ipv4(s.ip)
+        out.text(b"\",\"mode\":\"sta\"}")
+        return 0
+    }
+    if !valid(args) || args.len()==0 || args[spaces(args,0)]!=123 { return 1 }
+    let pin = field(args,"pin").uint(args,99)
+    if cmd.is_text(request,"gpio.mode") {
+        let mode = field(args,"mode")
+        if pin==8 && mode.is_text(args,"output") {
+            out.text(b"{\"pin\":8,\"mode\":\"output\",\"owner\":\"rmt\"}")
+        } else if pin==9 && mode.is_text(args,"input") {
+            out.text(b"{\"pin\":9,\"mode\":\"input\",\"owner\":\"boot\"}")
+        } else { return 1 }
+        return 0
+    }
+    if cmd.is_text(request,"gpio.read") {
+        if pin!=9 { return 1 }
+        out.text(b"{\"pin\":9,\"level\":")
+        out.num(if s.pressed { 0 } else { 1 })
+        out.add(125)
+        return 0
+    }
+    if !cmd.is_text(request,"gpio.write") { return 3 }
+    if s.seen(key) {
+        out.text(b"{\"pin\":8,\"duplicate\":true,\"accepted\":false}")
+        return 0
+    }
+    let code = write_eyes(mut out,mut p,args,s.uptime)
+    if code==0 { s.remember(key) }
+    code
+}
+
+// Called only after hello-ok. A result conveys acceptance, not physical observation.
+pub fn invoke(mut w: Out, mut s: Stats, mut p: Player, request: [u8], id: [u8;64]) -> bool {
+    if !valid(request) || !field(request,"nodeId").is_text(request,id) { return false }
+    let rid = field(request,"id")
+    let cmd = field(request,"command")
+    if rid.hi<=rid.lo+2 || rid.hi-rid.lo>98 || request[rid.lo]!=34 || cmd.empty() { return false }
+    let req = request[rid.lo+1..rid.hi-1]
+    if !ascii_token(req) { return false }
+    let rawKey = field(request,"idempotencyKey")
+    let nonce: [u8;96] = [0;96]
+    let count = rawKey.decode(request,mut nonce)
+    if !rawKey.empty() && (count<=0 || !ascii_token(nonce[..count.to_u64()])) { return false }
+    let result = Out.new()
+    let params: [u8;896] = [0;896]
+    let raw = field(request,"paramsJSON")
+    let n = raw.decode(request,mut params)
+    if raw.empty() || raw.raw(request,"null") || n==0 {
+        params[0]=123
+        params[1]=125
+        n=2
+    }
+    let code: u8 = 1
+    s.calls += 1
+    if n>0 {
+        if count>0 { code=dispatch(mut result,mut p,mut s,cmd,request,params[..n.to_u64()],nonce[..count.to_u64()]) }
+        else { code=dispatch(mut result,mut p,mut s,cmd,request,params[..n.to_u64()],req) }
+    }
+    if result.failed { code=4 }
+    w.reset()
+    w.text(b"{\"type\":\"req\",\"method\":\"node.invoke.result\",\"id\":\"blue-")
+    w.num(s.calls)
+    w.text(b"\",\"params\":{\"id\":")
+    w.quoted(req)
+    w.text(b",\"nodeId\":")
+    w.quoted(id)
+    if code==0 {
+        w.text(b",\"ok\":true,\"payloadJSON\":")
+        w.quoted(result.b[..result.len])
+    } else {
+        s.errors += 1
+        w.text(b",\"ok\":false,\"error\":{\"code\":")
+        if code==2 { w.text(b"\"UNAVAILABLE\",\"message\":\"Eyes busy\"") }
+        else if code==3 { w.text(b"\"UNSUPPORTED\",\"message\":\"Command not supported\"") }
+        else { w.text(b"\"INVALID_REQUEST\",\"message\":\"Invalid or out of range parameters\"") }
+        w.add(125)
+    }
+    w.text("}}")
+    !w.failed
+}

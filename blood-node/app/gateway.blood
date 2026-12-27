@@ -1,0 +1,270 @@
+namespace blue
+
+// 0: wait for link, DHCP and neighbour; 1: SYN; 2: HTTP; 3: challenge;
+// 4: signed connect in flight; 5: authenticated; 6: graceful close.
+pub struct Link {
+    pub phase: u8
+    pub deadline: u64
+    pub retry: u64
+    pub ping: u64
+    pub backoff: u64
+    pub key: [u8;16]
+    pub header: [u8;1536]
+    pub h: u64
+    pub lastLink: bool
+    pub hadIP: bool
+}
+pub fn Link.new() -> Link {
+    Link { phase:0,deadline:0,retry:0,ping:0,backoff:1000,key:[0;16],header:[0;1536],h:0,lastLink:false,hadIP:false }
+}
+priv fn queue(mut net: blood_net.NetStack, data: [u8]) -> bool {
+    let n = data.len().to_u32()
+    n>0 && net.tx_free(0)>=n && net.tx_write(0,data,n)==n
+}
+priv fn send_frame(mut net: blood_net.NetStack, data: [u8], op: u8) -> bool needs { Radio } {
+    let dst: [u8;2064] = [0;2064]
+    let n=ws.send(mut dst,data,op,Radio.random())
+    n>0 && queue(mut net,dst[..n])
+}
+priv fn Link.invalidate(mut f: Link, mut net: blood_net.NetStack, mut s: eyes.Stats, why: u64) needs { Radio } {
+    let now = Radio.now()
+    mark("down",f.phase.to_u64()*100+why)
+    net.abort_conn(0)
+    s.reconnects += 1
+    f.phase=0
+    f.h=0
+    f.deadline=0
+    f.retry=now+f.backoff+(Radio.random()%201).to_u64()
+    if f.backoff<16000 { f.backoff *= 2 }
+}
+
+priv fn Link.http(mut f: Link, mut net: blood_net.NetStack, cfg: Settings) -> bool needs { Radio } {
+    let request: [u8;512] = [0;512]
+    for i in 0..4 {
+        let r=Radio.random()
+        for j in 0..4 { f.key[i*4+j]=((r>>(j.to_u32()*8))&255).to_u8() }
+    }
+    let host=eyes.Out.new()
+    host.ipv4(cfg.dest)
+    host.add(58)
+    host.num(cfg.port.to_u64())
+    let n=ws.upgrade(mut request,host.b[..host.len],f.key)
+    if n==0 || !queue(mut net,request[..n]) { return false }
+    f.h=0
+    f.phase=2
+    f.deadline=Radio.now()+6000
+    mark("tcp",1)
+    true
+}
+
+// Do not log any received text or signing material. Error categories are numeric only.
+priv fn rejection(msg: [u8]) -> u64 {
+    let e=eyes.field(msg,"error")
+    if e.empty() { return 0 }
+    let err=msg[e.lo..e.hi]
+    let c=eyes.field(err,"code")
+    if c.is_text(err,"NOT_PAIRED") { return 1 }
+    if c.is_text(err,"UNAUTHORIZED") { return 2 }
+    if c.is_text(err,"INVALID_REQUEST") { return 3 }
+    if c.is_text(err,"NOT_LINKED") { return 4 }
+    5
+}
+
+priv fn Link.message(mut f: Link, mut net: blood_net.NetStack, mut cfg: Settings, mut s: eyes.Stats,
+                     mut p: eyes.Player, msg: [u8]) -> bool needs { Radio } {
+    if !eyes.valid(msg) { mark("json_fail",msg.len()); return false }
+    let typ = eyes.field(msg,"type")
+    if f.phase==4 && typ.is_text(msg,"res") {
+        let newKey:[u8;192]=[0;192]
+        let m=eyes.hello(msg,mut newKey)
+        if m<0 || (cfg.raw[7]==1 && m==0) {
+            mark("rejected",rejection(msg))
+            if f.backoff<4000 { f.backoff=4000 }
+            return false
+        }
+        s.saved=cfg.update_token(newKey[..m.to_u64()],s.saved)
+        if !s.saved { mark("save_fail",2) }
+        s.helloBytes=msg.len()
+        f.phase=5
+        f.backoff=1000
+        s.sessions+=1
+        s.ready=Radio.now()
+        f.deadline=s.ready+55000
+        f.ping=s.ready+20000
+        mark("ready",s.sessions)
+        return true
+    }
+    if !typ.is_text(msg,"event") { return true }
+    let event = eyes.field(msg,"event")
+    let data = eyes.field(msg,"payload")
+    if data.empty() { return true }
+    let payload=msg[data.lo..data.hi]
+    if event.is_text(msg,"connect.challenge") {
+        if f.phase!=3 { return false }
+        let before=Radio.now()
+        let w=eyes.Out.new()
+        if !eyes.challenge(mut w,cfg.seed,cfg.raw[144..144+cfg.raw[6].to_u64()],cfg.raw[7]==1,payload) {
+            mark("challenge_bad",1)
+            return false
+        }
+        s.signMs=Radio.now()-before
+        if !send_frame(mut net,w.b[..w.len],1) { return false }
+        mark("signed",s.signMs)
+        f.phase=4
+        f.deadline=Radio.now()+14000
+        return true
+    }
+    if f.phase==5 && event.is_text(msg,"node.invoke.request") {
+        let w=eyes.Out.new()
+        s.uptime=Radio.now()
+        s.freeHeap=Radio.free_heap()
+        s.allocations=Radio.allocs()
+        if !eyes.invoke(mut w,mut s,mut p,payload,cfg.id) { mark("ignored",1); return true }
+        mark("invoke",s.calls)
+        return send_frame(mut net,w.b[..w.len],1)
+    }
+    true
+}
+
+priv fn Link.ingest(mut f: Link, mut net: blood_net.NetStack, mut cfg: Settings, mut s: eyes.Stats,
+                    mut p: eyes.Player, mut d: stream.Decoder, input: [u8]) -> bool needs { Radio } {
+    let off: u64=0
+    if f.phase==2 {
+        while off<input.len() && f.phase==2 {
+            if f.h>=1536 { return false }
+            f.header[f.h]=input[off]
+            f.h+=1
+            off+=1
+            if f.h>=4 && eyes.same(f.header[f.h-4..f.h],b"\r\n\r\n") {
+                let result=ws.upgraded(f.header[..f.h],f.key)
+                if result<=0 || result.to_u64()!=f.h {
+                    let status = if f.h>11 { (f.header[9]&15).to_u64()*100+(f.header[10]&15).to_u64()*10+(f.header[11]&15).to_u64() } else { 0 }
+                    mark("http_fail",status)
+                    return false
+                }
+                f.phase=3
+                f.deadline=Radio.now()+7000
+                mark("ws",1)
+            }
+        }
+    }
+    while off<input.len() {
+        let used=d.feed(input[off..input.len()])
+        if used==0 || d.event==255 { mark("ws_fail",d.n); return false }
+        off+=used
+        if d.event==1 {
+            if !f.message(mut net,mut cfg,mut s,mut p,d.msg[..d.n]) { return false }
+        } else if d.event==9 {
+            if !send_frame(mut net,d.ctl[..d.cn],10) { return false }
+        } else if d.event==8 {
+            let closeCode=if d.cn>=2 { d.ctl[0].to_u64()*256+d.ctl[1].to_u64() } else { 0 }
+            mark("close",closeCode)
+            if !send_frame(mut net,d.ctl[..d.cn],8) { return false }
+            net.close_conn(0)
+            f.phase=6
+            f.deadline=Radio.now()+1400
+            return true
+        }
+        if d.event!=0 {
+            d.consume()
+            if f.phase==5 { f.deadline=Radio.now()+55000 }
+        }
+    }
+    true
+}
+
+pub fn Link.pump(mut f: Link, mut net: blood_net.NetStack, mut cfg: Settings, mut s: eyes.Stats,
+                 mut p: eyes.Player, mut d: stream.Decoder) needs { Radio, blood_net.FrameDev } {
+    let now=Radio.now()
+    Radio.poll_reconnect()
+    let up=(Radio.status()&1)!=0
+    if up!=f.lastLink {
+        f.lastLink=up
+        if up {
+            net.enable_dhcp_client()
+            mark("wifi",1)
+        } else {
+            f.hadIP=false
+            f.invalidate(mut net,mut s,1)
+        }
+    }
+    if !up { return }
+    let _=net.poll()
+    s.tx=net.stats.tx_bytes
+    s.rx=net.stats.rx_bytes
+    if !net.has_ip() {
+        f.hadIP=false
+        if f.phase!=0 { f.invalidate(mut net,mut s,2) }
+        return
+    }
+    if !f.hadIP {
+        s.ip=net.ip_addr().b
+        f.hadIP=true
+        mark("dhcp",1)
+    }
+    if f.phase==0 {
+        if now<f.retry { return }
+        let dest=blood_net.Ipv4Addr { b:cfg.dest }
+        let port=(49152+(Radio.random()&16383)).to_u16()
+        if net.dial(dest,cfg.port,port,Radio.random()) {
+            f.phase=1
+            f.deadline=now+11000
+            d.reset()
+            mark("syn",1)
+        } else { f.retry=now+650 }
+        return
+    }
+    if now>f.deadline { f.invalidate(mut net,mut s,3); return }
+    if f.phase==6 {
+        if net.conn_state(0)==.Closed { f.invalidate(mut net,mut s,4) }
+        return
+    }
+    if f.phase==1 {
+        if net.conn_is_open(0) {
+            if !f.http(mut net,cfg) { f.invalidate(mut net,mut s,5) }
+        } else if net.conn_state(0)==.Closed { f.invalidate(mut net,mut s,6) }
+        return
+    }
+    let n=net.rx_available(0)
+    if n>0 {
+        let bytes:[u8;2048]=[0;2048]
+        let got=net.rx_read(0,mut bytes,2048)
+        if !f.ingest(mut net,mut cfg,mut s,mut p,mut d,bytes[..got.to_u64()]) {
+            f.invalidate(mut net,mut s,7)
+            return
+        }
+    }
+    if f.phase==6 { return }
+    if !net.conn_is_open(0) || net.conn_peer_closed(0) { f.invalidate(mut net,mut s,8); return }
+    if f.phase==5 && now>=f.ping {
+        f.ping=now+20000
+        if !send_frame(mut net,b"BE",9) { f.invalidate(mut net,mut s,9) }
+    }
+}
+
+pub fn run(mut cfg: Settings, mut player: eyes.Player) -> u8 needs { Radio, lamps.Reg, blood_net.FrameDev } {
+    let mac:[u8;6]=[0;6]
+    Radio.get_mac(mut mac)
+    let stack=blood_net.NetStack.new(blood_net.MacAddr { b:mac },blood_net.Ipv4Addr.new(0,0,0,0),0)
+    let decoder=stream.Decoder.new()
+    decoder.gateway_profile()
+    let link=Link.new()
+    let stats=eyes.Stats.new()
+    stats.saved=cfg.raw[7]==2
+    let last=Radio.now()
+    let beat=last+5000
+    while true {
+        let now=Radio.now()
+        stats.pressed=lamps.pressed()
+        if now>=last && now-last>stats.maxGap { stats.maxGap=now-last }
+        last=now
+        display(mut player,stats.pressed,now)
+        link.pump(mut stack,mut cfg,mut stats,mut player,mut decoder)
+        if now>=beat {
+            mark("state",link.phase.to_u64())
+            beat=now+5000
+        }
+        if stack.rx_available(0)==0 { Radio.pause(1) }
+    }
+    0
+}

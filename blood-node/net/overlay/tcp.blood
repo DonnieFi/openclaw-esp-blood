@@ -1,0 +1,1197 @@
+namespace blood_net
+
+// Pure-Blood RFC 793 Multi-Connection TCP Server (`MAX_CONNS = 4`, zero heap, zero `unsafe`).
+
+pub const TCP_FIN: u8 = 0x01
+pub const TCP_SYN: u8 = 0x02
+pub const TCP_RST: u8 = 0x04
+pub const TCP_PSH: u8 = 0x08
+pub const TCP_ACK: u8 = 0x10
+
+pub const TCP_RTO_INIT_MS: u32 = 120
+pub const TCP_RTO_MAX_MS: u32 = 2000
+pub const TCP_MAX_RETRIES: u8 = 8
+pub const TCP_SYN_TIMEOUT_MS: u64 = 10_000
+pub const TCP_FIN_TIMEOUT_MS: u64 = 5_000
+pub const TCP_TIMEWAIT_MS: u64 = 2_000
+pub const TCP_PERSIST_MS: u64 = 500
+pub const TCP_DEFAULT_PEER_MSS: u16 = 536
+pub const TCP_MIN_PEER_MSS: u16 = 64
+
+/// TCP connection state machine (RFC 793 passive-open server states).
+@derive(Copy, Eq)
+pub enum TcpState {
+    Closed
+    SynSent
+    SynReceived
+    Established
+    FinWait1
+    FinWait2
+    CloseWait
+    LastAck
+    TimeWait
+}
+
+/// 32-bit wrapping TCP sequence comparisons (RFC 1982 / RFC 793).
+@inline @overflow(wrap)
+pub fn seq_lt(a: u32, b: u32) -> bool {
+    (a - b).to_i32() < 0
+}
+
+@inline @overflow(wrap)
+pub fn seq_le(a: u32, b: u32) -> bool {
+    (a - b).to_i32() <= 0
+}
+
+@inline @overflow(wrap)
+pub fn seq_gt(a: u32, b: u32) -> bool {
+    (a - b).to_i32() > 0
+}
+
+@inline @overflow(wrap)
+pub fn seq_ge(a: u32, b: u32) -> bool {
+    (a - b).to_i32() >= 0
+}
+
+@inline @overflow(wrap)
+pub fn seq_diff(a: u32, b: u32) -> u32 {
+    a - b
+}
+
+/// Parsed incoming TCP header + payload bounds.
+@derive(Copy, Eq)
+pub struct TcpHeader {
+    pub src_port: u16
+    pub dst_port: u16
+    pub seq: u32
+    pub ack: u32
+    pub data_off: u64
+    pub flags: u8
+    pub window: u16
+    pub payload_off: u64
+    pub payload_len: u32
+    pub peer_mss: u16
+    pub has_mss: bool
+}
+
+/// Per-connection TCP Control Block with fixed circular RX (2 KB) & TX (16 KB) rings.
+/// Deliberately non-`Copy` so the compiler never accidentally duplicates an 18 KB struct.
+pub struct TcpConn {
+    pub state: TcpState
+    pub peer_ip: Ipv4Addr
+    pub peer_mac: MacAddr
+    pub peer_port: u16
+    pub local_port: u16
+    pub peer_mss: u16
+    pub peer_wnd: u16
+    pub last_adv_wnd: u16
+
+    pub snd_una: u32
+    pub snd_nxt: u32
+    pub snd_max: u32
+    pub rcv_nxt: u32
+
+    pub rx_head: u32
+    pub rx_len: u32
+    pub tx_head: u32
+    pub tx_len: u32
+
+    pub rto_ms: u32
+    pub retx_deadline_ms: u64
+    pub state_deadline_ms: u64
+    pub last_activity_ms: u64
+
+    pub retx_count: u8
+    pub dup_ack_count: u8
+    pub just_accepted: bool
+    pub just_closed: bool
+    pub closed_notified: bool
+    pub was_established: bool
+    pub peer_closed: bool
+    pub close_requested: bool
+    pub fin_sent: bool
+
+    pub rx_buf: [u8; 2048]
+    pub tx_buf: [u8; 8192]
+}
+
+pub fn TcpConn.empty() -> TcpConn {
+    TcpConn {
+        state: .Closed,
+        peer_ip: Ipv4Addr.ZERO,
+        peer_mac: MacAddr.ZERO,
+        peer_port: 0,
+        local_port: 0,
+        peer_mss: TCP_MSS,
+        peer_wnd: 0,
+        last_adv_wnd: RX_BUF_CAP.to_u16(),
+        snd_una: 0,
+        snd_nxt: 0,
+        snd_max: 0,
+        rcv_nxt: 0,
+        rx_head: 0,
+        rx_len: 0,
+        tx_head: 0,
+        tx_len: 0,
+        rto_ms: TCP_RTO_INIT_MS,
+        retx_deadline_ms: 0,
+        state_deadline_ms: 0,
+        last_activity_ms: 0,
+        retx_count: 0,
+        dup_ack_count: 0,
+        just_accepted: false,
+        just_closed: false,
+        closed_notified: false,
+        was_established: false,
+        peer_closed: false,
+        close_requested: false,
+        fin_sent: false,
+        rx_buf: [0u8; 2048],
+        tx_buf: [0u8; 8192],
+    }
+}
+
+/// Reset a connection slot to `Closed`, optionally raising `just_closed` once if it was established.
+priv fn tcp_reset_to_closed(mut c: TcpConn, notify_app: bool) -> () {
+    let should_notify = notify_app && c.was_established && !c.closed_notified
+    c.state = .Closed
+    c.peer_ip = Ipv4Addr.ZERO
+    c.peer_mac = MacAddr.ZERO
+    c.peer_port = 0
+    c.local_port = 0
+    c.peer_mss = TCP_MSS
+    c.peer_wnd = 0
+    c.last_adv_wnd = RX_BUF_CAP.to_u16()
+    c.snd_una = 0
+    c.snd_nxt = 0
+    c.snd_max = 0
+    c.rcv_nxt = 0
+    c.rx_head = 0
+    c.rx_len = 0
+    c.tx_head = 0
+    c.tx_len = 0
+    c.rto_ms = TCP_RTO_INIT_MS
+    c.retx_deadline_ms = 0
+    c.state_deadline_ms = 0
+    c.last_activity_ms = 0
+    c.retx_count = 0
+    c.dup_ack_count = 0
+    c.just_accepted = false
+    c.was_established = false
+    c.peer_closed = false
+    c.close_requested = false
+    c.fin_sent = false
+    if should_notify {
+        c.just_closed = true
+        c.closed_notified = true
+    } else if !notify_app {
+        c.just_closed = false
+        c.closed_notified = false
+    }
+}
+
+/// Current available receive window (`RX_BUF_CAP - rx_len`).
+@inline
+pub fn TcpConn.rcv_wnd(c: TcpConn) -> u16 {
+    if c.rx_len >= RX_BUF_CAP.to_u32() {
+        0
+    } else {
+        (RX_BUF_CAP.to_u32() - c.rx_len).to_u16()
+    }
+}
+
+/// True when the socket is active for application reads (or reads/writes).
+@inline
+pub fn TcpConn.is_open(c: TcpConn) -> bool {
+    c.state is .Established | .CloseWait
+}
+
+/// True when the socket can still accept application TX writes.
+@inline
+pub fn TcpConn.is_writable(c: TcpConn) -> bool {
+    (c.state is .Established | .CloseWait) && !c.close_requested && !c.fin_sent
+}
+
+/// Parse & validate a TCP segment inside an already-validated IPv4 Ethernet frame.
+@overflow(wrap)
+pub fn parse_tcp(frame: [u8], ip: Ipv4Header) -> Option<TcpHeader> {
+    if ip.total_len < ip.ihl_bytes + TCP_MIN_HDR_LEN {
+        return .None
+    }
+    let tcp_off: u64 = ETH_HDR_LEN + ip.ihl_bytes
+    let tcp_len: u64 = ip.total_len - ip.ihl_bytes
+    if tcp_off > frame.len() || tcp_len > frame.len() - tcp_off {
+        return .None
+    }
+    if tcp_len > 65535 {
+        return .None
+    }
+    let data_off_words = (frame[tcp_off + 12] >> 4).to_u64()
+    if data_off_words < 5 {
+        return .None
+    }
+    let data_off: u64 = data_off_words << 2
+    if data_off > tcp_len {
+        return .None
+    }
+    if transport_checksum(ip.src, ip.dst, IP_PROTO_TCP, frame, tcp_off, tcp_len) != 0 {
+        return .None
+    }
+
+    let src_port = read_u16_be(frame, tcp_off)
+    let dst_port = read_u16_be(frame, tcp_off + 2)
+    let seq = read_u32_be(frame, tcp_off + 4)
+    let ack = read_u32_be(frame, tcp_off + 8)
+    let flags = frame[tcp_off + 13]
+    let window = read_u16_be(frame, tcp_off + 14)
+
+    // Parse TCP options for MSS (kind=2, len=4).
+    let peer_mss: u16 = TCP_DEFAULT_PEER_MSS
+    let has_mss = false
+    let opt_pos: u64 = tcp_off + TCP_MIN_HDR_LEN
+    let opt_end: u64 = tcp_off + data_off
+    while opt_pos < opt_end {
+        let kind = frame[opt_pos]
+        if kind == 0 {
+            break
+        }
+        if kind == 1 {
+            opt_pos += 1
+            continue
+        }
+        if opt_pos + 2 > opt_end {
+            break
+        }
+        let olen = frame[opt_pos + 1].to_u64()
+        if olen < 2 || opt_pos + olen > opt_end {
+            break
+        }
+        if kind == 2 && olen == 4 {
+            let raw_mss = read_u16_be(frame, opt_pos + 2)
+            peer_mss = min_u16(max_u16(raw_mss, TCP_MIN_PEER_MSS), TCP_MSS)
+            has_mss = true
+        }
+        opt_pos += olen
+    }
+
+    let payload_off = tcp_off + data_off
+    let payload_len = (tcp_len - data_off).to_u32()
+    .Some(TcpHeader {
+        src_port,
+        dst_port,
+        seq,
+        ack,
+        data_off,
+        flags,
+        window,
+        payload_off,
+        payload_len,
+        peer_mss,
+        has_mss,
+    })
+}
+
+/// Mix a deterministic, fast non-colliding Initial Sequence Number (zero heap/RNG needed).
+@inline @overflow(wrap)
+priv fn generate_isn(now_ms: u64, peer_ip: Ipv4Addr, peer_port: u16, counter: u32) -> u32 {
+    let h0: u32 = (now_ms & 0xFFFF_FFFF).to_u32() * 2654435761u32
+    let h1: u32 = (peer_ip.to_u32() ^ ((peer_port.to_u32() << 16) | counter)) * 2246822519u32
+    let mixed = h0 ^ h1 ^ (counter * 64000u32)
+    mixed ^ (mixed >> 16)
+}
+
+/// Build and transmit a TCP control segment (no payload; optionally includes MSS=1440 option).
+@overflow(wrap)
+priv fn send_tcp_ctrl(
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    dst_mac: MacAddr,
+    dst_ip: Ipv4Addr,
+    ip_id: u16,
+    src_port: u16,
+    dst_port: u16,
+    seq: u32,
+    ack: u32,
+    flags: u8,
+    wnd: u16,
+    with_mss: bool,
+) -> bool needs { FrameDev } {
+    let tcp_hdr_len: u64 = if with_mss { 24 } else { 20 }
+    let total_len: u64 = 34 + tcp_hdr_len
+    if tx.len() < total_len {
+        return false
+    }
+    write_eth(mut tx, dst_mac, our_mac, ETHERTYPE_IPV4)
+    write_ipv4(mut tx, our_ip, dst_ip, IP_PROTO_TCP, ip_id, tcp_hdr_len.to_u16())
+
+    write_u16_be(mut tx, 34, src_port)
+    write_u16_be(mut tx, 36, dst_port)
+    write_u32_be(mut tx, 38, seq)
+    write_u32_be(mut tx, 42, ack)
+    tx[46] = if with_mss { 0x60 } else { 0x50 }
+    tx[47] = flags
+    write_u16_be(mut tx, 48, wnd)
+    write_u16_be(mut tx, 50, 0)
+    write_u16_be(mut tx, 52, 0)
+    if with_mss {
+        tx[54] = 2
+        tx[55] = 4
+        write_u16_be(mut tx, 56, TCP_MSS)
+    }
+
+    let csum = transport_checksum(our_ip, dst_ip, IP_PROTO_TCP, tx, 34, tcp_hdr_len)
+    write_u16_be(mut tx, 50, csum)
+
+    let ok = FrameDev.send_tx(tx, total_len.to_u32())
+    if ok {
+        stats.tx_frames += 1
+    }
+    ok
+}
+
+/// Build and transmit a TCP data segment pulling `seg_len` bytes from `conn.tx_buf` at `rel_off`.
+@overflow(wrap)
+priv fn send_tcp_data(
+    conn: TcpConn,
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    dst_mac: MacAddr,
+    ip_id: u16,
+    seq: u32,
+    rel_off: u32,
+    seg_len: u32,
+    push: bool,
+) -> bool needs { FrameDev } {
+    let payload_len = seg_len.to_u64()
+    let tcp_len: u64 = 20 + payload_len
+    let total_len: u64 = 34 + tcp_len
+    if payload_len > TCP_MSS.to_u64() || tx.len() < total_len || total_len > MAX_FRAME {
+        return false
+    }
+
+    write_eth(mut tx, dst_mac, our_mac, ETHERTYPE_IPV4)
+    write_ipv4(mut tx, our_ip, conn.peer_ip, IP_PROTO_TCP, ip_id, tcp_len.to_u16())
+
+    let wnd = conn.rcv_wnd()
+    let flags: u8 = if push { TCP_ACK | TCP_PSH } else { TCP_ACK }
+    write_u16_be(mut tx, 34, conn.local_port)
+    write_u16_be(mut tx, 36, conn.peer_port)
+    write_u32_be(mut tx, 38, seq)
+    write_u32_be(mut tx, 42, conn.rcv_nxt)
+    tx[46] = 0x50
+    tx[47] = flags
+    write_u16_be(mut tx, 48, wnd)
+    write_u16_be(mut tx, 50, 0)
+    write_u16_be(mut tx, 52, 0)
+
+    let base_idx = conn.tx_head.to_u64() + rel_off.to_u64()
+    for i in 0..payload_len {
+        let ring_idx = (base_idx + i) & TX_BUF_MASK
+        tx[54 + i] = conn.tx_buf[ring_idx]
+    }
+
+    let csum = transport_checksum(our_ip, conn.peer_ip, IP_PROTO_TCP, tx, 34, tcp_len)
+    write_u16_be(mut tx, 50, csum)
+
+    let ok = FrameDev.send_tx(tx, total_len.to_u32())
+    if ok {
+        stats.tx_frames += 1
+        stats.tx_bytes += payload_len
+    }
+    ok
+}
+
+/// Resolve destination MAC for a connection (prefer live ARP table, fallback to cached `peer_mac`).
+@inline
+priv fn conn_dst_mac(arp: ArpTable, c: TcpConn) -> MacAddr {
+    if arp.lookup(c.peer_ip) is .Some(m) {
+        m
+    } else {
+        c.peer_mac
+    }
+}
+
+/// Send an immediate pure ACK for `conn` and record the advertised window.
+@overflow(wrap)
+priv fn send_conn_ack(
+    mut conn: TcpConn,
+    arp: ArpTable,
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    mut ip_id: u16,
+) -> bool needs { FrameDev } {
+    let wnd = conn.rcv_wnd()
+    let dst_mac = conn_dst_mac(arp, conn)
+    ip_id += 1
+    let ok = send_tcp_ctrl(
+        mut tx,
+        mut stats,
+        our_mac,
+        our_ip,
+        dst_mac,
+        conn.peer_ip,
+        ip_id,
+        conn.local_port,
+        conn.peer_port,
+        conn.snd_nxt,
+        conn.rcv_nxt,
+        TCP_ACK,
+        wnd,
+        false,
+    )
+    if ok {
+        conn.last_adv_wnd = wnd
+    }
+    ok
+}
+
+/// Send a stateless RST (or RST+ACK) in response to a segment for a closed/unknown connection.
+@overflow(wrap)
+priv fn send_stateless_rst(
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    eth: EthHeader,
+    ip: Ipv4Header,
+    seg: TcpHeader,
+    mut ip_id: u16,
+) -> () needs { FrameDev } {
+    if (seg.flags & TCP_RST) != 0 {
+        return
+    }
+    if eth.src.is_zero() || eth.src.is_multicast() {
+        return
+    }
+    ip_id += 1
+    if (seg.flags & TCP_ACK) != 0 {
+        let _ = send_tcp_ctrl(
+            mut tx,
+            mut stats,
+            our_mac,
+            our_ip,
+            eth.src,
+            ip.src,
+            ip_id,
+            seg.dst_port,
+            seg.src_port,
+            seg.ack,
+            0,
+            TCP_RST,
+            0,
+            false,
+        )
+    } else {
+        let extra: u32 = (if (seg.flags & TCP_SYN) != 0 { 1u32 } else { 0u32 })
+            + (if (seg.flags & TCP_FIN) != 0 { 1u32 } else { 0u32 })
+        let ack_num = seg.seq + seg.payload_len + extra
+        let _ = send_tcp_ctrl(
+            mut tx,
+            mut stats,
+            our_mac,
+            our_ip,
+            eth.src,
+            ip.src,
+            ip_id,
+            seg.dst_port,
+            seg.src_port,
+            0,
+            ack_num,
+            TCP_RST | TCP_ACK,
+            0,
+            false,
+        )
+    }
+}
+
+/// Initialize a connection slot for passive open on incoming `SYN` and send `SYN+ACK`.
+@overflow(wrap)
+priv fn tcp_accept_syn(
+    mut conn: TcpConn,
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    eth: EthHeader,
+    ip: Ipv4Header,
+    seg: TcpHeader,
+    mut ip_id: u16,
+    mut isn_counter: u32,
+    now_ms: u64,
+) -> () needs { FrameDev } {
+    isn_counter += 1
+    let isn = generate_isn(now_ms, ip.src, seg.src_port, isn_counter)
+
+    tcp_reset_to_closed(mut conn, false)
+    conn.state = .SynReceived
+    conn.peer_ip = ip.src
+    conn.peer_mac = eth.src
+    conn.peer_port = seg.src_port
+    conn.local_port = seg.dst_port
+    conn.peer_mss = if seg.has_mss { seg.peer_mss } else { TCP_DEFAULT_PEER_MSS }
+    conn.peer_wnd = seg.window
+    conn.snd_una = isn
+    conn.snd_nxt = isn + 1
+    conn.snd_max = isn + 1
+    conn.rcv_nxt = seg.seq + 1
+    conn.rto_ms = TCP_RTO_INIT_MS
+    conn.retx_deadline_ms = now_ms + TCP_RTO_INIT_MS.to_u64()
+    conn.state_deadline_ms = now_ms + TCP_SYN_TIMEOUT_MS
+    conn.last_activity_ms = now_ms
+
+    let wnd = conn.rcv_wnd()
+    ip_id += 1
+    let ok = send_tcp_ctrl(
+        mut tx,
+        mut stats,
+        our_mac,
+        our_ip,
+        eth.src,
+        ip.src,
+        ip_id,
+        conn.local_port,
+        conn.peer_port,
+        isn,
+        conn.rcv_nxt,
+        TCP_SYN | TCP_ACK,
+        wnd,
+        true,
+    )
+    if ok {
+        conn.last_adv_wnd = wnd
+    }
+}
+
+/// Deliver an incoming TCP segment to an existing matched connection slot.
+@overflow(wrap)
+priv fn tcp_process_conn_segment(
+    mut conn: TcpConn,
+    arp: ArpTable,
+    rx: [u8],
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    eth: EthHeader,
+    ip: Ipv4Header,
+    seg: TcpHeader,
+    mut ip_id: u16,
+    mut isn_counter: u32,
+    now_ms: u64,
+) -> () needs { FrameDev } {
+    conn.peer_mac = eth.src
+    conn.last_activity_ms = now_ms
+
+    let has_syn = (seg.flags & TCP_SYN) != 0
+    let has_ack = (seg.flags & TCP_ACK) != 0
+    let has_fin = (seg.flags & TCP_FIN) != 0
+    let has_rst = (seg.flags & TCP_RST) != 0
+
+    // Active open accepts only an ACK of our SYN and an accompanying SYN.
+    if conn.state == .SynSent {
+        if has_rst {
+            if has_ack && seg.ack == conn.snd_nxt { tcp_reset_to_closed(mut conn, false) }
+            return
+        }
+        if !has_syn || !has_ack || has_fin || seg.ack != conn.snd_nxt { return }
+        conn.snd_una = seg.ack
+        conn.rcv_nxt = seg.seq + 1
+        conn.peer_mss = if seg.has_mss { seg.peer_mss } else { TCP_DEFAULT_PEER_MSS }
+        conn.peer_wnd = seg.window
+        conn.state = .Established
+        conn.was_established = true
+        conn.retx_deadline_ms = 0
+        conn.state_deadline_ms = 0
+        let _ = send_conn_ack(mut conn, arp, mut tx, mut stats, our_mac, our_ip, mut ip_id)
+        return
+    }
+
+    // 1. Handle RST first (RFC 793 / 5961 window check).
+    if has_rst {
+        let wnd32 = conn.rcv_wnd().to_u32()
+        let rst_valid = seg.seq == conn.rcv_nxt
+            || (wnd32 > 0 && seq_ge(seg.seq, conn.rcv_nxt) && seq_lt(seg.seq, conn.rcv_nxt + wnd32))
+        if rst_valid {
+            tcp_reset_to_closed(mut conn, true)
+        }
+        return
+    }
+
+    // 2. Handle SYN on an already-open slot.
+    if has_syn {
+        match conn.state {
+            .SynReceived => {
+                // Duplicate SYN retransmission -> resend SYN+ACK.
+                if seg.seq + 1 == conn.rcv_nxt {
+                    let wnd = conn.rcv_wnd()
+                    ip_id += 1
+                    let ok = send_tcp_ctrl(
+                        mut tx,
+                        mut stats,
+                        our_mac,
+                        our_ip,
+                        eth.src,
+                        ip.src,
+                        ip_id,
+                        conn.local_port,
+                        conn.peer_port,
+                        conn.snd_una,
+                        conn.rcv_nxt,
+                        TCP_SYN | TCP_ACK,
+                        wnd,
+                        true,
+                    )
+                    if ok {
+                        conn.last_adv_wnd = wnd
+                    }
+                    conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+                }
+                return
+            }
+            .TimeWait => {
+                // Peer reused ephemeral port cleanly -> accept fresh connection.
+                if !has_ack {
+                    tcp_accept_syn(
+                        mut conn,
+                        mut tx,
+                        mut stats,
+                        our_mac,
+                        our_ip,
+                        eth,
+                        ip,
+                        seg,
+                        mut ip_id,
+                        mut isn_counter,
+                        now_ms,
+                    )
+                }
+                return
+            }
+            _ => {
+                // Challenge ACK on established/closing slot (RFC 5961).
+                let _ = send_conn_ack(mut conn, arp, mut tx, mut stats, our_mac, our_ip, mut ip_id)
+                return
+            }
+        }
+    }
+
+    // All non-SYN/non-RST segments must carry ACK.
+    if !has_ack {
+        return
+    }
+
+    // 3. Handle SynReceived -> Established handshake completion.
+    if conn.state == .SynReceived {
+        if seg.ack != conn.snd_nxt {
+            // Unacceptable ACK in SynReceived -> RST with seq=seg.ack (RFC 793).
+            ip_id += 1
+            let _ = send_tcp_ctrl(
+                mut tx,
+                mut stats,
+                our_mac,
+                our_ip,
+                eth.src,
+                ip.src,
+                ip_id,
+                conn.local_port,
+                conn.peer_port,
+                seg.ack,
+                0,
+                TCP_RST,
+                0,
+                false,
+            )
+            return
+        }
+        conn.snd_una = conn.snd_nxt
+        conn.snd_max = conn.snd_nxt
+        conn.state = .Established
+        conn.was_established = true
+        conn.just_accepted = true
+        conn.peer_wnd = seg.window
+        conn.rto_ms = TCP_RTO_INIT_MS
+        conn.retx_count = 0
+        conn.retx_deadline_ms = 0
+        conn.dup_ack_count = 0
+        // Fall through to handle any piggybacked payload or FIN on the 3rd handshake ACK!
+    }
+
+    // 4. TimeWait: re-ACK duplicate FINs and refresh timer.
+    if conn.state == .TimeWait {
+        if has_fin || seg.payload_len > 0 {
+            let _ = send_conn_ack(mut conn, arp, mut tx, mut stats, our_mac, our_ip, mut ip_id)
+            conn.state_deadline_ms = now_ms + TCP_TIMEWAIT_MS
+        }
+        return
+    }
+
+    // 5. Process incoming ACK advancing send window / detecting 3 dup-ACKs.
+    let prev_peer_wnd = conn.peer_wnd
+    // Update peer window on acceptable segments (not old duplicate sequence numbers).
+    if seq_ge(seg.seq, conn.rcv_nxt) || seq_gt(seg.ack, conn.snd_una) {
+        conn.peer_wnd = seg.window
+    }
+
+    if !conn.fin_sent {
+        if seq_gt(seg.ack, conn.snd_una) && seq_le(seg.ack, conn.snd_max) {
+            let acked = seq_diff(seg.ack, conn.snd_una)
+            let drop_bytes = min_u32(acked, conn.tx_len)
+            conn.tx_head = ((conn.tx_head.to_u64() + drop_bytes.to_u64()) & TX_BUF_MASK).to_u32()
+            conn.tx_len -= drop_bytes
+            conn.snd_una = seg.ack
+            if seq_lt(conn.snd_nxt, conn.snd_una) {
+                conn.snd_nxt = conn.snd_una
+            }
+            conn.dup_ack_count = 0
+            conn.rto_ms = TCP_RTO_INIT_MS
+            conn.retx_count = 0
+            if conn.snd_una == conn.snd_max {
+                conn.retx_deadline_ms = 0
+            } else {
+                conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+            }
+        } else if seg.ack == conn.snd_una
+            && seg.payload_len == 0
+            && !has_fin
+            && seg.window == prev_peer_wnd
+            && seq_lt(conn.snd_una, conn.snd_max)
+            && conn.tx_len > 0
+        {
+            // Pure duplicate ACK while data is in flight!
+            if conn.dup_ack_count < 255 {
+                conn.dup_ack_count += 1
+            }
+            if conn.dup_ack_count == 3 {
+                // Fast Retransmit immediately from snd_una without waiting for RTO!
+                let inflight_max = seq_diff(conn.snd_max, conn.snd_una)
+                let retx_len = min_u32(min_u32(conn.tx_len, inflight_max), conn.peer_mss.to_u32())
+                let dst_mac = conn_dst_mac(arp, conn)
+                ip_id += 1
+                let ok = send_tcp_data(
+                    conn,
+                    mut tx,
+                    mut stats,
+                    our_mac,
+                    our_ip,
+                    dst_mac,
+                    ip_id,
+                    conn.snd_una,
+                    0,
+                    retx_len,
+                    retx_len == conn.tx_len,
+                )
+                if ok {
+                    conn.last_adv_wnd = conn.rcv_wnd()
+                    conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+                }
+            }
+        }
+    } else {
+        // Our FIN is in flight (`FinWait1` or `LastAck`): `tx_len == 0` and `snd_nxt == snd_una + 1`.
+        if seg.ack == conn.snd_nxt {
+            conn.snd_una = conn.snd_nxt
+            conn.snd_max = conn.snd_nxt
+            conn.retx_deadline_ms = 0
+            conn.retx_count = 0
+            if conn.state == .FinWait1 {
+                conn.state = .FinWait2
+                conn.state_deadline_ms = now_ms + TCP_FIN_TIMEOUT_MS
+            } else if conn.state == .LastAck {
+                tcp_reset_to_closed(mut conn, true)
+                return
+            }
+        }
+    }
+
+    // 6. Process incoming payload (in-order delivery, duplicate re-ACK, OOO dup-ACK).
+    let need_ack = false
+    let can_accept_fin = false
+
+    if seg.payload_len > 0 {
+        let seg_end = seg.seq + seg.payload_len
+        if conn.state is .CloseWait | .LastAck {
+            // Peer already sent FIN -> re-ACK.
+            need_ack = true
+        } else if seq_le(seg_end, conn.rcv_nxt) {
+            // Entirely duplicate / already-ACKed segment -> re-ACK cleanly, don't touch rx_buf.
+            need_ack = true
+        } else if seq_gt(seg.seq, conn.rcv_nxt) {
+            // Out-of-order future segment -> emit duplicate ACK so sender retransmits missing gap.
+            need_ack = true
+        } else {
+            // In-order or overlapping segment: `seg.seq <= rcv_nxt < seg_end`.
+            let skip = seq_diff(conn.rcv_nxt, seg.seq)
+            let avail = seg.payload_len - skip
+            let space = RX_BUF_CAP.to_u32() - conn.rx_len
+            let take = min_u32(avail, space)
+
+            if take > 0 {
+                let src_base = seg.payload_off + skip.to_u64()
+                let dst_base = conn.rx_head.to_u64() + conn.rx_len.to_u64()
+                let take_u64 = take.to_u64()
+                if src_base <= rx.len() && take_u64 <= rx.len() - src_base {
+                    for i in 0..take_u64 {
+                        let ring_idx = (dst_base + i) & RX_BUF_MASK
+                        conn.rx_buf[ring_idx] = rx[src_base + i]
+                    }
+                    conn.rx_len += take
+                    conn.rcv_nxt += take
+                    stats.rx_bytes += take_u64
+                }
+            }
+            need_ack = true
+            can_accept_fin = (take == avail)
+        }
+    } else {
+        // Zero-length segment: FIN is valid only if `seg.seq == rcv_nxt`.
+        if seq_gt(seg.seq, conn.rcv_nxt) {
+            need_ack = true
+        } else if seg.seq == conn.rcv_nxt {
+            can_accept_fin = true
+        } else if has_fin {
+            // Old duplicate FIN
+            need_ack = true
+        }
+    }
+
+    // 7. Process FIN if contiguous with `rcv_nxt`.
+    if has_fin && can_accept_fin {
+        match conn.state {
+            .Established => {
+                conn.rcv_nxt += 1
+                conn.peer_closed = true
+                conn.state = .CloseWait
+                need_ack = true
+            }
+            .FinWait1 => {
+                // Simultaneous close: peer sent FIN before ACKing ours -> wait for ACK in LastAck.
+                conn.rcv_nxt += 1
+                conn.peer_closed = true
+                conn.state = .LastAck
+                conn.state_deadline_ms = now_ms + TCP_FIN_TIMEOUT_MS
+                need_ack = true
+            }
+            .FinWait2 => {
+                conn.rcv_nxt += 1
+                conn.peer_closed = true
+                conn.state = .TimeWait
+                conn.state_deadline_ms = now_ms + TCP_TIMEWAIT_MS
+                if conn.was_established && !conn.closed_notified {
+                    conn.just_closed = true
+                    conn.closed_notified = true
+                }
+                need_ack = true
+            }
+            .CloseWait | .LastAck => {
+                // Duplicate FIN while already in CloseWait/LastAck -> re-ACK.
+                need_ack = true
+            }
+            _ => {}
+        }
+    }
+
+    if need_ack {
+        let _ = send_conn_ack(mut conn, arp, mut tx, mut stats, our_mac, our_ip, mut ip_id)
+    }
+}
+
+/// Run sliding-window TX transmission, pending graceful FIN, and window-update ACK for one slot.
+@overflow(wrap)
+priv fn tcp_flush_tx(
+    mut conn: TcpConn,
+    arp: ArpTable,
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    mut ip_id: u16,
+    now_ms: u64,
+) -> () needs { FrameDev } {
+    if !(conn.state is .Established | .CloseWait) || conn.fin_sent {
+        return
+    }
+
+    let mss32 = max_u32(conn.peer_mss.to_u32(), TCP_MIN_PEER_MSS.to_u32())
+    let max_in_flight = min_u32(conn.peer_wnd.to_u32(), mss32 * 6)
+    let in_flight = seq_diff(conn.snd_nxt, conn.snd_una)
+
+    // Guard invariant: `in_flight` cannot exceed `tx_len`.
+    if in_flight > conn.tx_len {
+        conn.snd_nxt = conn.snd_una + conn.tx_len
+        in_flight = conn.tx_len
+    }
+
+    // Send up to 6 MSS segments per poll pass within `min(peer_wnd, 6 * mss)` so the
+    // full 8 KB TX window flies out in a single Wi-Fi TXOP burst.
+    let sent_segs: u32 = 0
+    while in_flight < conn.tx_len && in_flight < max_in_flight && sent_segs < 6 {
+        let unsent = conn.tx_len - in_flight
+        let wnd_room = max_in_flight - in_flight
+        let seg_len = min_u32(min_u32(unsent, wnd_room), mss32)
+        if seg_len == 0 {
+            break
+        }
+        let dst_mac = conn_dst_mac(arp, conn)
+        let is_last = (in_flight + seg_len) == conn.tx_len
+        ip_id += 1
+        let ok = send_tcp_data(
+            conn,
+            mut tx,
+            mut stats,
+            our_mac,
+            our_ip,
+            dst_mac,
+            ip_id,
+            conn.snd_nxt,
+            in_flight,
+            seg_len,
+            is_last,
+        )
+        if !ok {
+            break
+        }
+        conn.last_adv_wnd = conn.rcv_wnd()
+        conn.snd_nxt += seg_len
+        if seq_gt(conn.snd_nxt, conn.snd_max) {
+            conn.snd_max = conn.snd_nxt
+        }
+        in_flight += seg_len
+        sent_segs += 1
+        if conn.retx_deadline_ms == 0 {
+            conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+        }
+    }
+
+    // If peer advertised zero window while we have unsent TX data, arm persist timer.
+    if conn.peer_wnd == 0 && conn.tx_len > 0 && in_flight == 0 && conn.retx_deadline_ms == 0 {
+        conn.retx_deadline_ms = now_ms + TCP_PERSIST_MS
+    }
+
+    // If our RX window was previously tight (< 512) and app freed >= 1024 bytes, send Window Update!
+    let cur_wnd = conn.rcv_wnd()
+    if sent_segs == 0 && conn.last_adv_wnd < 512 && cur_wnd >= 1024 {
+        let _ = send_conn_ack(mut conn, arp, mut tx, mut stats, our_mac, our_ip, mut ip_id)
+    }
+
+    // Graceful close: once all TX bytes are ACKed (`tx_len == 0`), send `FIN|ACK`!
+    if conn.close_requested && conn.tx_len == 0 && !conn.fin_sent {
+        let dst_mac = conn_dst_mac(arp, conn)
+        let wnd = conn.rcv_wnd()
+        ip_id += 1
+        let ok = send_tcp_ctrl(
+            mut tx,
+            mut stats,
+            our_mac,
+            our_ip,
+            dst_mac,
+            conn.peer_ip,
+            ip_id,
+            conn.local_port,
+            conn.peer_port,
+            conn.snd_una,
+            conn.rcv_nxt,
+            TCP_FIN | TCP_ACK,
+            wnd,
+            false,
+        )
+        if ok {
+            conn.last_adv_wnd = wnd
+            conn.fin_sent = true
+            conn.snd_nxt = conn.snd_una + 1
+            conn.snd_max = conn.snd_nxt
+            conn.state = if conn.state == .CloseWait { .LastAck } else { .FinWait1 }
+            conn.rto_ms = TCP_RTO_INIT_MS
+            conn.retx_count = 0
+            conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+            conn.state_deadline_ms = now_ms + TCP_FIN_TIMEOUT_MS
+        }
+    }
+}
+
+/// Check RTO retransmit & state expiration timers for one connection slot.
+@overflow(wrap)
+priv fn tcp_check_timers(
+    mut conn: TcpConn,
+    arp: ArpTable,
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    mut ip_id: u16,
+    now_ms: u64,
+) -> () needs { FrameDev } {
+    match conn.state {
+        .Closed => {}
+        .SynSent => {
+            if now_ms >= conn.state_deadline_ms || conn.retx_count >= TCP_MAX_RETRIES {
+                tcp_reset_to_closed(mut conn, false)
+                return
+            }
+            if conn.retx_deadline_ms != 0 && now_ms >= conn.retx_deadline_ms {
+                let wnd = conn.rcv_wnd()
+                let dst_mac = conn_dst_mac(arp, conn)
+                ip_id += 1
+                let _ = send_tcp_ctrl(mut tx, mut stats, our_mac, our_ip, dst_mac,
+                    conn.peer_ip, ip_id, conn.local_port, conn.peer_port,
+                    conn.snd_una, 0, TCP_SYN, wnd, true)
+                conn.retx_count += 1
+                conn.rto_ms = min_u32(conn.rto_ms * 2, TCP_RTO_MAX_MS)
+                conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+            }
+        }
+        .SynReceived => {
+            if now_ms >= conn.state_deadline_ms {
+                tcp_reset_to_closed(mut conn, false)
+                return
+            }
+            if conn.retx_deadline_ms != 0 && now_ms >= conn.retx_deadline_ms {
+                if conn.retx_count >= TCP_MAX_RETRIES {
+                    tcp_reset_to_closed(mut conn, false)
+                    return
+                }
+                let wnd = conn.rcv_wnd()
+                let dst_mac = conn_dst_mac(arp, conn)
+                ip_id += 1
+                let ok = send_tcp_ctrl(
+                    mut tx,
+                    mut stats,
+                    our_mac,
+                    our_ip,
+                    dst_mac,
+                    conn.peer_ip,
+                    ip_id,
+                    conn.local_port,
+                    conn.peer_port,
+                    conn.snd_una,
+                    conn.rcv_nxt,
+                    TCP_SYN | TCP_ACK,
+                    wnd,
+                    true,
+                )
+                if ok {
+                    conn.last_adv_wnd = wnd
+                    conn.retx_count += 1
+                    conn.rto_ms = min_u32(conn.rto_ms * 2, TCP_RTO_MAX_MS)
+                    conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+                }
+            }
+        }
+        .Established | .CloseWait => {
+            if conn.retx_deadline_ms != 0 && now_ms >= conn.retx_deadline_ms {
+                if conn.tx_len == 0 {
+                    conn.retx_deadline_ms = 0
+                    return
+                }
+                if conn.retx_count >= TCP_MAX_RETRIES {
+                    // Abort unresponsive peer with RST.
+                    let dst_mac = conn_dst_mac(arp, conn)
+                    ip_id += 1
+                    let _ = send_tcp_ctrl(
+                        mut tx,
+                        mut stats,
+                        our_mac,
+                        our_ip,
+                        dst_mac,
+                        conn.peer_ip,
+                        ip_id,
+                        conn.local_port,
+                        conn.peer_port,
+                        conn.snd_nxt,
+                        conn.rcv_nxt,
+                        TCP_RST | TCP_ACK,
+                        0,
+                        false,
+                    )
+                    tcp_reset_to_closed(mut conn, true)
+                    return
+                }
+                let mss32 = max_u32(conn.peer_mss.to_u32(), TCP_MIN_PEER_MSS.to_u32())
+                let seg_len = if conn.peer_wnd == 0 {
+                    1u32 // 1-byte zero-window persist probe
+                } else {
+                    min_u32(min_u32(conn.tx_len, mss32), conn.peer_wnd.to_u32())
+                }
+                let dst_mac = conn_dst_mac(arp, conn)
+                ip_id += 1
+                let ok = send_tcp_data(
+                    conn,
+                    mut tx,
+                    mut stats,
+                    our_mac,
+                    our_ip,
+                    dst_mac,
+                    ip_id,
+                    conn.snd_una,
+                    0,
+                    seg_len,
+                    seg_len == conn.tx_len,
+                )
+                if ok {
+                    conn.last_adv_wnd = conn.rcv_wnd()
+                    // Pull snd_nxt back to end of retransmitted segment while preserving snd_max.
+                    conn.snd_nxt = conn.snd_una + seg_len
+                    if seq_gt(conn.snd_nxt, conn.snd_max) {
+                        conn.snd_max = conn.snd_nxt
+                    }
+                    conn.retx_count += 1
+                    conn.rto_ms = min_u32(conn.rto_ms * 2, TCP_RTO_MAX_MS)
+                    conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+                    conn.dup_ack_count = 0
+                }
+            }
+        }
+        .FinWait1 | .LastAck => {
+            if now_ms >= conn.state_deadline_ms {
+                tcp_reset_to_closed(mut conn, true)
+                return
+            }
+            if conn.retx_deadline_ms != 0 && now_ms >= conn.retx_deadline_ms {
+                if conn.retx_count >= TCP_MAX_RETRIES {
+                    tcp_reset_to_closed(mut conn, true)
+                    return
+                }
+                let wnd = conn.rcv_wnd()
+                let dst_mac = conn_dst_mac(arp, conn)
+                ip_id += 1
+                let ok = send_tcp_ctrl(
+                    mut tx,
+                    mut stats,
+                    our_mac,
+                    our_ip,
+                    dst_mac,
+                    conn.peer_ip,
+                    ip_id,
+                    conn.local_port,
+                    conn.peer_port,
+                    conn.snd_una,
+                    conn.rcv_nxt,
+                    TCP_FIN | TCP_ACK,
+                    wnd,
+                    false,
+                )
+                if ok {
+                    conn.last_adv_wnd = wnd
+                    conn.retx_count += 1
+                    conn.rto_ms = min_u32(conn.rto_ms * 2, TCP_RTO_MAX_MS)
+                    conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+                }
+            }
+        }
+        .FinWait2 => {
+            if now_ms >= conn.state_deadline_ms {
+                tcp_reset_to_closed(mut conn, true)
+            }
+        }
+        .TimeWait => {
+            if now_ms >= conn.state_deadline_ms {
+                tcp_reset_to_closed(mut conn, true)
+            }
+        }
+    }
+}

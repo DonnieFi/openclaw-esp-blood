@@ -1,0 +1,70 @@
+namespace eyes.tests
+test "callsign six frames exactly eight seconds and off" {
+    let p = eyes.Player.new()
+    assert p.callsign(false,10)
+    let left: [u32;6] = [0x600000,0x000060,0x601a00,0x003000,0x601a00,0x003000]
+    let right: [u32;6] = [0x600000,0x000060,0x003000,0x601a00,0x003000,0x601a00]
+    let hold: [u64;6] = [1500,1500,1250,1250,1250,1250]
+    let t: u64 = 10
+    for i in 0..6 {
+        assert p.tick(t) == 1
+        assert p.left == left[i]
+        assert p.right == right[i]
+        assert p.holds[i] == hold[i]
+        p.ack(1,true)
+        assert !p.callsign(true,t)
+        t += hold[i]
+        assert p.tick(t-1)==0
+    }
+    assert p.tick(t)==2
+    assert p.completed==0
+    p.ack(2,true)
+    assert p.left==0 && p.right==0 && !p.active
+    assert p.elapsed==8000 && p.frames==6 && p.completed==1 && p.runs==1
+    assert p.tick(t+1000)==0
+}
+test "boot hold and bounce do not queue" {
+    let p = eyes.Player.new()
+    assert !p.sample(true,0)
+    assert !p.sample(true,200)
+    assert !p.sample(false,250)
+    assert !p.sample(false,291)
+    assert !p.sample(true,292)
+    assert !p.sample(false,295)
+    assert !p.sample(true,310)
+    assert !p.sample(true,349)
+    assert p.sample(true,350)
+    assert !p.sample(true,1000)
+    assert p.buttons==1 && p.source==1
+    p.stop()
+    assert p.tick(1200)==2
+    assert !p.sample(true,1201)
+    assert !p.sample(false,1210)
+    assert !p.sample(false,1250)
+    assert !p.sample(true,1251)
+    assert p.sample(true,1291)
+    assert p.buttons==2
+}
+test "custom bounded, scaled and cancellable" {
+    let p = eyes.Player.new()
+    assert !p.custom("",1,0)
+    assert !p.custom("fff",1,0)
+    assert !p.custom("ff000000ff0000C7",1,0)
+    assert !p.custom("ff000000ff0000C8",13,0)
+    assert !p.custom("ff000000ff00ffff",1,0)
+    assert !p.custom("ff000000ff002000",4,0)
+    assert !p.custom("ff000000ff0000C8xff0000ffff00100",1,0)
+    assert !p.active && p.runs==0
+    assert p.custom("ff000000ff0000C880800080008000C8",2,0)
+    assert !p.custom("12345612345600FF",1,1)
+    assert p.tick(0)==1 && p.left==0x600000 && p.right==0x006000
+    p.ack(1,true)
+    assert p.tick(200)==1 && p.left==0x303000 && p.right==0x300030
+    p.ack(1,true)
+    assert p.tick(401)==1 && p.left==0x600000 && p.longestSlip==1
+    p.ack(1,false)
+    assert !p.active && p.completed==0 && p.faults==1
+    assert p.tick(402)==2
+    p.ack(2,true)
+    assert p.completed==0 && p.left==0
+}

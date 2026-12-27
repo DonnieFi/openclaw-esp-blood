@@ -1,0 +1,155 @@
+namespace ws
+
+priv const PREFIX: [u8; 22] = [71, 69, 84, 32, 47, 32, 72, 84, 84, 80, 47, 49, 46, 49, 13, 10, 72, 111, 115, 116, 58, 32]
+priv const MID: [u8; 62] = [13, 10, 85, 112, 103, 114, 97, 100, 101, 58, 32, 119, 101, 98, 115, 111, 99, 107, 101, 116, 13, 10, 67, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32, 85, 112, 103, 114, 97, 100, 101, 13, 10, 83, 101, 99, 45, 87, 101, 98, 83, 111, 99, 107, 101, 116, 45, 75, 101, 121, 58, 32]
+priv const END: [u8; 31] = [13, 10, 83, 101, 99, 45, 87, 101, 98, 83, 111, 99, 107, 101, 116, 45, 86, 101, 114, 115, 105, 111, 110, 58, 32, 49, 51, 13, 10, 13, 10]
+priv const GUID: [u8; 36] = [50, 53, 56, 69, 65, 70, 65, 53, 45, 69, 57, 49, 52, 45, 52, 55, 68, 65, 45, 57, 53, 67, 65, 45, 67, 53, 65, 66, 48, 68, 67, 56, 53, 66, 49, 49]
+priv const STATUS: [u8; 12] = [72, 84, 84, 80, 47, 49, 46, 49, 32, 49, 48, 49]
+priv const UPGRADE: [u8; 7] = [117, 112, 103, 114, 97, 100, 101]
+priv const CONNECTION: [u8; 10] = [99, 111, 110, 110, 101, 99, 116, 105, 111, 110]
+priv const ACCEPT: [u8; 20] = [115, 101, 99, 45, 119, 101, 98, 115, 111, 99, 107, 101, 116, 45, 97, 99, 99, 101, 112, 116]
+priv const WEBSOCKET: [u8; 9] = [119, 101, 98, 115, 111, 99, 107, 101, 116]
+priv const EXTENSIONS: [u8; 24] = b"sec-websocket-extensions"
+priv const PROTOCOL: [u8; 22] = b"sec-websocket-protocol"
+
+priv fn lower(c: u8) -> u8 {
+    if c >= 65 && c <= 90 { return c + 32 }
+    c
+}
+priv fn eq_ci(src: [u8], a: u64, b: u64, expected: [u8]) -> bool {
+    if b - a != expected.len() { return false }
+    for i in 0..expected.len() { if lower(src[a+i]) != lower(expected[i]) { return false } }
+    true
+}
+priv fn copy(mut dst: [u8], off: u64, src: [u8]) {
+    for i in 0..src.len() { dst[off+i] = src[i] }
+}
+priv fn key_text(key: [u8; 16]) -> [u8; 24] {
+    let out: [u8; 24] = [0; 24]
+    let _ = encode64(key,mut out)
+    out
+}
+priv fn accept_text(key: [u8; 16]) -> [u8; 28] {
+    let input: [u8; 60] = [0; 60]
+    let encoded = key_text(key)
+    copy(mut input, 0, encoded)
+    copy(mut input, 24, GUID)
+    let digest = std.crypto.sha1(input)
+    let out: [u8; 28] = [0; 28]
+    let _ = encode64(digest,mut out)
+    out
+}
+pub fn upgrade(mut dst: [u8], host: [u8], key16: [u8; 16]) -> u64 {
+    if host.len() == 0 { return 0 }
+    for c in host { if !((c >= 48 && c <= 57) || c == 46 || c == 58) { return 0 } }
+    let n = PREFIX.len() + host.len() + MID.len() + 24 + END.len()
+    if dst.len() < n { return 0 }
+    let key = key_text(key16)
+    let pos = PREFIX.len() + host.len()
+    copy(mut dst, 0, PREFIX)
+    copy(mut dst, PREFIX.len(), host)
+    copy(mut dst, pos, MID)
+    copy(mut dst, pos + MID.len(), key)
+    copy(mut dst, pos + MID.len() + 24, END)
+    n
+}
+priv fn token(src: [u8], a: u64, b: u64, word: [u8]) -> bool {
+    let p = a
+    while p < b {
+        while p < b && (src[p] == 32 || src[p] == 9 || src[p] == 44) { p += 1 }
+        let start = p
+        while p < b && src[p] != 44 { p += 1 }
+        let end = p
+        while end > start && (src[end-1] == 32 || src[end-1] == 9) { end -= 1 }
+        if eq_ci(src, start, end, word) { return true }
+    }
+    false
+}
+pub fn upgraded(src: [u8], key16: [u8; 16]) -> i32 {
+    let end: u64 = 0
+    let i: u64 = 0
+    while i + 3 < src.len() {
+        if src[i] == 13 && src[i+1] == 10 && src[i+2] == 13 && src[i+3] == 10 { end = i + 4; break }
+        i += 1
+    }
+    if end == 0 { return 0 }
+    if end > 2147483647 { return -1 }
+    let line: u64 = 0
+    while line + 1 < end && !(src[line] == 13 && src[line+1] == 10) { line += 1 }
+    if line < 12 { return -1 }
+    for j in 0..12 { if src[j] != STATUS[j] { return -1 } }
+    for j in 12..line { if src[j] < 32 || src[j] == 127 { return -1 } }
+    if line > 12 && src[12] != 32 { return -1 }
+    let pos = line + 2
+    let got_upgrade = false
+    let got_connection = false
+    let accepts: u32 = 0
+    let expected = accept_text(key16)
+    while pos < end - 2 {
+        let e = pos
+        while e + 1 < end && !(src[e] == 13 && src[e+1] == 10) { e += 1 }
+        let colon = pos
+        while colon < e && src[colon] != 58 { colon += 1 }
+        if colon == pos || colon == e { return -1 }
+        for j in pos..colon {
+            let c = src[j]
+            if !((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 33 || c == 35 || c == 36 || c == 37 || c == 38 || c == 39 || c == 42 || c == 43 || c == 45 || c == 46 || c == 94 || c == 95 || c == 96 || c == 124 || c == 126) { return -1 }
+        }
+        let a = colon + 1
+        while a < e && (src[a] == 32 || src[a] == 9) { a += 1 }
+        let b = e
+        while b > a && (src[b-1] == 32 || src[b-1] == 9) { b -= 1 }
+        for j in a..b { if (src[j] < 32 && src[j] != 9) || src[j] == 127 { return -1 } }
+        if eq_ci(src, pos, colon, UPGRADE) && token(src, a, b, WEBSOCKET) { got_upgrade = true }
+        if eq_ci(src, pos, colon, CONNECTION) && token(src, a, b, UPGRADE) { got_connection = true }
+        if eq_ci(src, pos, colon, EXTENSIONS) || eq_ci(src, pos, colon, PROTOCOL) { return -1 }
+        if eq_ci(src, pos, colon, ACCEPT) {
+            accepts += 1
+            if b - a != 28 { return -1 }
+            for j in 0..28 { if src[a+j] != expected[j] { return -1 } }
+        }
+        pos = e + 2
+    }
+    if !got_upgrade || !got_connection || accepts != 1 { return -1 }
+    end.to_i32()
+}
+pub struct Frame { pub status: i32, pub opcode: u8, pub final: bool, pub start: u64, pub len: u64 }
+priv fn result(status: i32, opcode: u8, final: bool, start: u64, len: u64) -> Frame {
+    Frame { status: status, opcode: opcode, final: final, start: start, len: len }
+}
+pub fn parse(src: [u8]) -> Frame {
+    if src.len() < 2 { return result(0, 0, false, 0, 0) }
+    let op = src[0] & 15
+    let final = (src[0] & 128) != 0
+    if (src[0] & 112) != 0 || (src[1] & 128) != 0 || !(op == 0 || op == 1 || op == 8 || op == 9 || op == 10) { return result(-1, op, final, 0, 0) }
+    let len = (src[1] & 127).to_u64()
+    let start: u64 = 2
+    if op >= 8 && (!final || len > 125) { return result(-1, op, final, 0, 0) }
+    if len == 127 { return result(-1, op, final, 0, 0) }
+    if len == 126 {
+        if src.len() < 4 { return result(0, op, final, 0, 0) }
+        len = (src[2].to_u64() << 8) | src[3].to_u64()
+        if len < 126 { return result(-1, op, final, 0, 0) }
+        start = 4
+    }
+    if op == 8 && len == 1 { return result(-1, op, final, 0, 0) }
+    if src.len() - start < len { return result(0, op, final, start, len) }
+    result(1, op, final, start, len)
+}
+pub fn send(mut dst: [u8], payload: [u8], opcode: u8, mask: u32) -> u64 {
+    let len = payload.len()
+    if !(opcode == 1 || opcode == 8 || opcode == 9 || opcode == 10) || len > 65535 || (opcode >= 8 && len > 125) || (opcode == 8 && len == 1) { return 0 }
+    let header: u64 = 6
+    if len >= 126 { header = 8 }
+    if dst.len() < header + len { return 0 }
+    dst[0] = 128 | opcode
+    let m: u64 = 2
+    if len < 126 { dst[1] = 128 | len.to_u8() }
+    else { dst[1] = 254; dst[2] = (len >> 8).to_u8(); dst[3] = (len & 255).to_u8(); m = 4 }
+    dst[m] = (mask >> 24).to_u8()
+    dst[m+1] = ((mask >> 16) & 255).to_u8()
+    dst[m+2] = ((mask >> 8) & 255).to_u8()
+    dst[m+3] = (mask & 255).to_u8()
+    for i in 0..len { dst[header+i] = payload[i] ^ dst[m+(i & 3)] }
+    header + len
+}

@@ -1,0 +1,94 @@
+namespace blue
+
+// Hardware abstraction. These are nskier/blood-esp platform services, not OpenClaw code.
+pub shareable extern service Radio {
+    fn sta(@ptr ssid: [u8], sn: u32, @ptr pass: [u8], pn: u32) -> i32 = "wifi_rt_init_sta"
+    fn poll_reconnect() -> () = "wifi_rt_poll_reconnect"
+    fn poll_rx(@ptr mut dst: [u8], max_len: u32) -> u32 = "wifi_rt_poll_rx"
+    fn send_tx(@ptr frame: [u8], len: u32) -> u32 = "wifi_rt_send_tx"
+    fn get_mac(@ptr mut mac6: [u8]) -> () = "wifi_rt_get_mac"
+    fn status() -> u32 = "wifi_rt_status"
+    fn free_heap() -> u32 = "wifi_rt_free_heap"
+    fn now() -> u64 = "wifi_rt_now_ms"
+    fn pause(ms: u32) -> () = "wifi_rt_yield"
+    fn allocs() -> u32 = "wifi_rt_blood_heap_allocs"
+    fn flash_save(@ptr data: [u8], n: u32) -> i32 = "esp_flash_save"
+    fn flash_load(@ptr mut dst: [u8], n: u32) -> i32 = "esp_flash_load"
+    fn random() -> u32 = "wifi_hw_random32"
+    fn delay(us: u32) -> () = "esp_delay_us"
+    fn reg(addr: u32) -> u32 = "esp_mmio_read32"
+    fn put(addr: u32, v: u32) -> () = "esp_mmio_write32"
+}
+// nskier/blood-esp 39098ca, wifi_phy_c6.c:345 writes bit 27 at PMU+0x10,
+// which is active DIG_PAD_SLP_SEL, not active ICG_SYS_CLOCK_EN (+0x24).
+// Match IDF 5.5.7 esp32c6/pmu_param.c defaults on the two fields only.
+// RMW preserves all unrelated fields. Do not switch the live clock source,
+// trigger a transition, touch strap pins, or alter any protection policy.
+pub fn active_clock_profile() -> bool needs { Radio } {
+    let gate=Radio.reg(0x600b_0024)
+    let pads=Radio.reg(0x600b_0010)
+    let enable=gate | 0x0800_0000
+    let awake=pads & 0xf7ff_ffff
+    if enable!=gate { Radio.put(0x600b_0024,enable) }
+    if awake!=pads { Radio.put(0x600b_0010,awake) }
+    Radio.reg(0x600b_0024)==enable && Radio.reg(0x600b_0010)==awake
+}
+
+pub layer Frames: blood_net.FrameDev needs { Radio } {
+    fn poll_rx(mut dst: [u8]) -> u32 {
+        let cap: u32 = if dst.len()>blood_net.MAX_FRAME { blood_net.MAX_FRAME.to_u32() } else { dst.len().to_u32() }
+        Radio.poll_rx(mut dst,cap)
+    }
+    fn send_tx(frame: [u8], n: u32) -> bool {
+        if n.to_u64()>frame.len() { return false }
+        Radio.send_tx(frame,n)!=0
+    }
+    fn now_ms() -> u64 { Radio.now() }
+}
+
+// Best effort over native USB Serial/JTAG. Never block the application waiting for a host.
+// Emit only constant tags and unsigned metrics, not addresses, credentials or frames.
+priv fn usb(c: u8) needs { Radio } {
+    // No waiting: drop a telemetry byte if the host isn't draining the FIFO.
+    if (Radio.reg(0x6000_f004)&2)!=0 { Radio.put(0x6000_f000,c.to_u32()) }
+}
+priv fn decimal(v: u64) needs { Radio } {
+    let x = v
+    let buf: [u8;20] = [0;20]
+    let i: u64 = 20
+    while i>0 {
+        i -= 1
+        buf[i] = (x%10).to_u8()+48
+        x = x/10
+        if x==0 { break }
+    }
+    for j in i..20 { usb(buf[j]) }
+}
+pub fn mark(tag: [u8], value: u64) needs { Radio } {
+    if tag.len()>14 || (Radio.reg(0x6000_f004)&2)==0 { return }
+    usb(10)
+    usb(64)
+    usb(66)
+    usb(69)
+    usb(32)
+    for i in 0..tag.len() { usb(tag[i]) }
+    usb(32)
+    decimal(value)
+    usb(32)
+    decimal(Radio.now())
+    usb(10)
+    Radio.put(0x6000_f004,1)
+}
+
+pub fn display(mut p: eyes.Player, pressed: bool, at: u64) needs { Radio, lamps.Reg } {
+    if p.sample(pressed,at) { mark("button",p.buttons) }
+    let step = p.tick(at)
+    if step!=0 {
+        let ok = lamps.pair(p.left,p.right)
+        p.ack(step,ok)
+        if !ok { mark("rmt_fail",p.faults) }
+        else if step==1 { mark("frame",p.left.to_u64()*16777216+p.right.to_u64()) }
+        else { mark("off",p.elapsed) }
+    }
+}
+

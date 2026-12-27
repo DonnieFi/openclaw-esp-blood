@@ -1,0 +1,10 @@
+namespace eyes.tests
+
+test "hello requires unambiguous node authority even on resumed sessions" {
+    let t:[u8;192]=[0;192]
+    assert eyes.hello(b"{\"type\":\"res\",\"id\":\"b0\",\"ok\":true,\"payload\":{\"type\":\"hello-ok\",\"protocol\":4}}",mut t)<0
+    assert eyes.hello(b"{\"type\":\"res\",\"id\":\"b0\",\"ok\":true,\"payload\":{\"type\":\"hello-ok\",\"protocol\":4,\"auth\":{\"scopes\":[]}}}",mut t)<0
+    assert eyes.hello(b"{\"type\":\"res\",\"id\":\"b0\",\"ok\":true,\"payload\":{\"type\":\"hello-ok\",\"protocol\":4,\"auth\":{\"role\":\"node\",\"role\":\"operator\"}}}",mut t)<0
+    assert eyes.hello(b"{\"type\":\"res\",\"id\":\"b0\",\"ok\":true,\"payload\":{\"type\":\"hello-ok\",\"protocol\":4,\"auth\":{\"role\":\"node\"},\"auth\":{\"role\":\"operator\"}}}",mut t)<0
+    assert eyes.hello(b"{\"type\":\"res\",\"id\":\"b0\",\"ok\":true,\"payload\":{\"type\":\"hello-ok\",\"protocol\":4,\"auth\":{\"role\":\"node\",\"scopes\":[]}}}",mut t)==0
+}
