@@ -1,0 +1,122 @@
+namespace eyes.tests
+
+// Exercise the real invoke path, including nested JSON and UNAVAILABLE vs invalid.
+priv fn request(mut p: eyes.Player, mut s: eyes.Stats, id: [u8], cmd: [u8], args: [u8]) -> eyes.Out {
+    let node: [u8;64] = [55;64]
+    let q = eyes.Out.new()
+    q.text(b"{\"nodeId\":")
+    q.quoted(node)
+    q.text(b",\"id\":")
+    q.quoted(id)
+    q.text(b",\"command\":")
+    q.quoted(cmd)
+    q.text(b",\"paramsJSON\":")
+    q.quoted(args)
+    q.add(125)
+    let w = eyes.Out.new()
+    assert eyes.invoke(mut w,mut s,mut p,q.b[..q.len],node)
+    assert eyes.valid(w.b[..w.len])
+    let params = eyes.field(w.b[..w.len],"params")
+    q.reset()
+    q.text(w.b[params.lo..params.hi])
+    q
+}
+
+priv fn busy(w: eyes.Out) -> bool {
+    let params = w.b[..w.len]
+    let err = eyes.field(params,"error")
+    let e = params[err.lo..err.hi]
+    eyes.field(params,"ok").raw(params,"false") && eyes.field(e,"code").is_text(e,"UNAVAILABLE")
+}
+
+priv fn check_status(mut p: eyes.Player, pending: [u8], fault: [u8]) {
+    let s = eyes.Stats.new()
+    let w = request(mut p,mut s,"stat","device.status","{}")
+    let params = w.b[..w.len]
+    assert eyes.field(params,"ok").raw(params,"true")
+    let data: [u8;1024] = [0;1024]
+    let n = eyes.field(params,"payloadJSON").decode(params,mut data)
+    assert n>0
+    let payload = data[..n.to_u64()]
+    assert eyes.valid(payload)
+    let led = eyes.field(payload,"led")
+    let st = payload[led.lo..led.hi]
+    assert eyes.field(st,"clearPending").raw(st,pending)
+    assert eyes.field(st,"clearFault").raw(st,fault)
+    assert eyes.field(st,"physicalState").is_text(st,"unknown")
+    if eyes.same(pending,"true") {
+        assert eyes.field(st,"outputKnown").raw(st,"false")
+        assert eyes.field(st,"left").raw(st,"null") && eyes.field(st,"right").raw(st,"null")
+    } else {
+        assert eyes.field(st,"outputKnown").raw(st,"true")
+        assert eyes.field(st,"left").raw(st,"0") && eyes.field(st,"right").raw(st,"0")
+    }
+}
+
+test "native11 same batch stop blocks both commands and BOOT until off ACK" {
+    let p = eyes.Player.new()
+    let s = eyes.Stats.new()
+    let v1 = b"{\"pin\":8,\"level\":0,\"waveform\":\"blue-eyes-v1\"}"
+    let v2 = b"{\"pin\":8,\"level\":0,\"waveform\":\"blue-eyes-v2\",\"repeat\":1,\"frames\":\"00600000006000c8\"}"
+    let stop = b"{\"pin\":8,\"level\":0,\"waveform\":\"blue-eyes-stop\"}"
+    request(mut p,mut s,"start","gpio.write",v2)
+    assert p.tick(0)==1
+    p.ack(1,true)
+    request(mut p,mut s,"stop","gpio.write",stop)
+    assert s.errors==0 && !p.active && p.clear
+    assert busy(request(mut p,mut s,"next","gpio.write",v1))
+    assert busy(request(mut p,mut s,"custom","gpio.write",v2))
+    assert !p.sample(false,40) && !p.sample(true,41) && !p.sample(true,81)
+    assert p.runs==1 && p.buttons==0
+    check_status(mut p,"true","false")
+    assert p.tick(82)==2 && p.left==0 && p.right==0
+    assert !p.callsign(false,82) && !p.custom("00600000006000c8",1,82)
+    p.ack(2,false)
+    assert !p.callsign(false,83) && p.tick(83)==2
+    p.ack(2,true)
+    assert p.completed==0 && !p.sample(true,83)
+    assert !p.sample(false,84) && !p.sample(false,124)
+    assert !p.sample(true,125) && p.sample(true,165) && p.buttons==1
+}
+
+test "native11 failed final off retries and completes exactly once after ACK" {
+    let p = eyes.Player.new()
+    assert p.custom("00600000006000c8",1,0)
+    assert p.tick(0)==1
+    p.ack(1,true)
+    assert p.tick(200)==2
+    p.ack(2,false)
+    assert p.faults==1 && p.completed==0
+    assert !p.custom("00600000006000c8",1,201) && !p.callsign(false,201)
+    check_status(mut p,"true","false")
+    assert p.tick(201)==2 && p.left==0 && p.right==0
+    assert p.completed==0
+    p.ack(2,true)
+    assert p.completed==1 && p.frames==1 && p.tick(202)==0
+    p.ack(2,true)
+    assert p.completed==1
+    check_status(mut p,"false","false")
+    assert p.callsign(false,203)
+}
+
+test "native11 exhausted off stays faulted until explicit stop recovery" {
+    let p = eyes.Player.new()
+    assert p.custom("00600000006000c8",1,0)
+    assert p.tick(0)==1
+    p.ack(1,true)
+    for i in 0..3 {
+        assert p.tick(200+i)==2
+        p.ack(2,false)
+    }
+    assert p.tick(203)==0 && p.tick(60000)==0
+    assert p.faults==3 && p.completed==0 && p.runs==1
+    assert !p.callsign(false,60000) && !p.custom("00600000006000c8",1,60000)
+    assert !p.sample(false,60000) && !p.sample(true,60001) && !p.sample(true,60041)
+    check_status(mut p,"true","true")
+    p.stop()
+    assert p.tick(60042)==2
+    p.ack(2,true)
+    assert p.completed==0 && p.faults==3
+    check_status(mut p,"false","false")
+    assert p.custom("00600000006000c8",1,60043)
+}
