@@ -1,0 +1,109 @@
+// Appended only to a temporary copy of the pinned MockFrameDev fixture.
+priv fn lease_reply(mut server: blood_net.DhcpServer, mut arp: blood_net.ArpTable,
+                    expected: u8, seconds: u32, mut reply: [u8]) -> u32 needs { blood_net.FrameDev, MockCtrl } {
+    let frame: [u8;1536] = [0;1536]
+    let option: [u8;1] = [0;1]
+    assert MockCtrl.tx_count()==1
+    let n = MockCtrl.pop_tx(mut frame)
+    assert find_dhcp_opt(frame,n.to_u64(),53,mut option)==1 && option[0]==expected
+    let .Some(ip) = blood_net.parse_ipv4(frame,n.to_u64()) else { assert false; return 0 }
+    let .Some(udp) = blood_net.parse_udp(frame,ip) else { assert false; return 0 }
+    let count = blood_net.handle_dhcp(mut server,mut arp,SRV_MAC,ip,udp,frame,mut reply,10,blood_net.FrameDev.now_ms())
+    // The pinned server writes options 53, 54, 51 after 42 + 240 bytes.
+    assert count>=297 && reply[291]==51 && reply[292]==4
+    blood_net.write_u32_be(mut reply,293,seconds)
+    return blood_net.write_udp_packet(mut reply,blood_net.MacAddr.BROADCAST,SRV_MAC,SRV_IP,
+        blood_net.Ipv4Addr.BROADCAST,10,67,68,(count-42).to_u16())
+}
+
+priv fn lease_cycle(seconds: u32, renew: bool) needs { blood_net.FrameDev, MockCtrl } {
+    let client = blood_net.NetStack.new(CLI1_MAC,blood_net.Ipv4Addr.ZERO,0)
+    let server = blood_net.DhcpServer.new(SRV_IP)
+    let arp = blood_net.ArpTable.new()
+    let frame: [u8;1536] = [0;1536]
+    let initial: [u8;1536] = [0;1536]
+    let initial_len: u32 = 0
+    let stale: [u8;1536] = [0;1536]
+    let stale_len: u32 = 0
+    let half = seconds.to_u64()*500
+    client.enable_dhcp_client()
+    let _ = client.poll()
+    for round in 0..2 {
+        assert !client.has_ip() && client.dhcp_client.state==blood_net.DHCPC_DISCOVERING
+        let offer = lease_reply(mut server,mut arp,blood_net.DHCP_MSG_DISCOVER,seconds,mut frame)
+        assert MockCtrl.push_rx(frame,offer)
+        // Old bind and renewal ACKs must fail even when the new OFFER reopens REQUESTING.
+        if round==1 {
+            assert MockCtrl.push_rx(initial,initial_len)
+            assert MockCtrl.push_rx(stale,stale_len)
+        }
+        let _ = client.poll()
+        assert !client.has_ip() && client.dhcp_client.state==blood_net.DHCPC_REQUESTING
+        initial_len = lease_reply(mut server,mut arp,blood_net.DHCP_MSG_REQUEST,seconds,mut initial)
+        assert MockCtrl.push_rx(initial,initial_len)
+        let _ = client.poll()
+        assert client.ip_addr()==CLI1_IP && client.dhcp_client.lease_secs==seconds
+        assert MockCtrl.pop_tx(mut frame)==42 && MockCtrl.tx_count()==0
+        if round==1 { return }
+
+        let data: [u8;1] = [1]
+        assert client.dial(SRV_IP,8080,45000,100)
+        assert MockCtrl.pop_tx(mut frame)==58
+        let synack = build_client_tcp(mut frame,SRV_MAC,CLI1_MAC,SRV_IP,CLI1_IP,
+            8080,45000,500,101,blood_net.TCP_SYN | blood_net.TCP_ACK,8192,false,0,data,0,0)
+        assert MockCtrl.push_rx(frame,synack)
+        let _ = client.poll()
+        assert client.conn_is_open(0) && MockCtrl.pop_tx(mut frame)>0
+
+        MockCtrl.advance_ms(half-1)
+        let _ = client.poll()
+        assert MockCtrl.tx_count()==0
+        MockCtrl.advance_ms(1)
+        if renew { assert MockCtrl.push_rx(initial,initial_len) } // duplicate, not a renewal
+        let _ = client.poll()
+        let renewal = lease_reply(mut server,mut arp,blood_net.DHCP_MSG_REQUEST,seconds,mut stale)
+        if renew {
+            assert MockCtrl.push_rx(stale,renewal)
+            let _ = client.poll()
+            assert MockCtrl.pop_tx(mut frame)==42
+            MockCtrl.advance_ms(half) // original expiry now falls at the next renewal
+        } else {
+            MockCtrl.advance_ms(half-1) // last millisecond before expiry
+        }
+        let _ = client.poll()
+        assert client.ip_addr()==CLI1_IP && client.conn_is_open(0)
+        stale_len = lease_reply(mut server,mut arp,blood_net.DHCP_MSG_REQUEST,seconds,mut stale)
+        if renew {
+            client.enable_dhcp_client() // explicit link restart with a reply still in flight
+        } else {
+            if seconds==60 {
+                client.abort_conn(0) // queued RST, with an outstanding SYN in the reused slot
+                assert client.dial(SRV_IP,8080,45001,200)
+                assert MockCtrl.pop_tx(mut frame)==58
+            } else {
+                assert client.tx_write(0,data,1)==1 // established TCP with pending data
+            }
+            let n = blood_net.build_arp_request(mut frame,SRV_MAC,SRV_IP,CLI1_IP)
+            assert MockCtrl.push_rx(frame,n)
+            MockCtrl.advance_ms(1)
+        }
+        assert MockCtrl.push_rx(stale,stale_len)
+        let _ = client.poll()
+        assert client.conn_state(0)==.Closed && !client.has_pending_tx()
+        assert client.arp.lookup(SRV_IP)==.None
+        // Next iteration requires just a DISCOVER: no RST, ARP reply or old-IP data.
+    }
+}
+
+test "native12 renew 60s" {
+    provide { MockFrameDev } { lease_cycle(60,true) }
+}
+test "native12 renew 120s" {
+    provide { MockFrameDev } { lease_cycle(120,true) }
+}
+test "native12 expire 60s" {
+    provide { MockFrameDev } { lease_cycle(60,false) }
+}
+test "native12 expire 120s" {
+    provide { MockFrameDev } { lease_cycle(120,false) }
+}
