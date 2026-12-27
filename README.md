@@ -19,6 +19,10 @@
 
 The application runs bare-metal **without the stock C OpenClaw node, FreeRTOS or lwIP**. That is not the same as a binary made entirely of Blood. Python and shell tools build, check and format messages on a computer; they are not a USB relay. The Gateway still runs off-board.
 
+### Inspect the linked application
+
+The [full symbol table](symbols.txt) comes from the same native10 ELF used for the hardware run. Search for `blood$eyes_eyes.invoke` (command dispatch), `blood$lamps_lamps.pair` (pixels) and `blood$blood_net_blood_net.NetStack.dial` (outbound TCP). The same file includes runtime services such as `esp_flash_save` and `wifi_rt_now_ms`. [Reproduce the listing and check the hashes](BUILD.md#verify-the-symbol-table).
+
 ## The callsign
 
 | Time | Pixel 0 | Pixel 1 |

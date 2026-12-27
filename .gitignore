@@ -9,6 +9,7 @@
 !*.py
 !*.tear.test.mjs
 !/assets/banner.svg
+!/symbols.txt
 .local/
 __pycache__/
 build/

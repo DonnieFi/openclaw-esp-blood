@@ -37,6 +37,24 @@ Expected app: `.local/native/native10/blue-4m.bin`, 790,368 bytes. Hardware-buil
 
 Optional host property tests: use Node.js 24+ with `@anomaly/tear` 0.4.0 installed globally, then run `TEAR_ROOT="$(npm root -g)/@anomaly/tear" node --test tests/*.tear.test.mjs`.
 
+## Verify the symbol table
+
+[symbols.txt](symbols.txt) is the unfiltered `llvm-nm` listing from the native10 application ELF, not the separate bootloader or a flash dump. The build already writes a local copy. With LLVM 19.1.7, compare the full listing first, then display a short selection:
+
+```sh
+llvm-nm .local/native/native10/native10.elf | cmp - symbols.txt
+grep -F -e 'blood$blue_blue.run' -e 'blood$eyes_eyes.invoke' \
+  -e 'blood$blood_net_blood_net.NetStack.dial' -e 'blood$lamps_lamps.pair' \
+  -e ' esp_flash_save' -e ' wifi_rt_now_ms' symbols.txt
+```
+
+| Artifact | SHA-256 |
+|---|---|
+| `native10.elf` | `f11e2f79c7c94e05b3bdb92740ebc1112d91a04b9d654fef9969e3219cabda86` |
+| `symbols.txt` | `1e627b88ea86baf76e45c474c5605210ada3d55e5adbd76b77540780595af8f4` |
+
+Local labels and compiler-generated names are included. Symbol counts do not measure how much of the binary was written in a language. Inlining can erase function boundaries; a symbol list alone cannot establish execution, provenance or absence of a dependency. Use the build inputs and [hardware report](blood-node/docs/hardware10.md) alongside it.
+
 ## Before using any hardware
 
 - The generic upstream BIN has a **16 MiB** header. Do not flash it to the 4 MiB Blue Eyes. Do not erase the entire module. Verify the silicon, flash capacity, original partition map, rollback image and device identity before any app-only write.
