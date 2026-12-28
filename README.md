@@ -6,7 +6,7 @@
 
 Thanks to [@nskier’s blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06) for the compiler tools, hardware support and Blood TCP/IP stack. The [echo example](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/examples/wifi_echo/main.blood) listens for a call. [Our client](#from-echo-server-to-connected-device) makes one.
 
-[Build native10](BUILD.md) · [Hardware report](blood-node/docs/hardware10.md) · [Try the command format offline](#try-the-command-format-without-hardware) · [Flowchart (PDF)](blood-node/docs/blue-eyes-native.pdf)
+[Build native10](BUILD.md) · [Hardware report](blood-node/docs/hardware10.md) · [Try the command format offline](#try-the-command-format-without-hardware) · [Flowchart (PDF)](blood-node/docs/blue-eyes-native.pdf) · [People and tools](#credit-and-licence)
 
 <a name="three-variants"></a>
 ## Three ways to use Blood on the ESP32-C6
@@ -129,8 +129,12 @@ Never flash it. None of these changes the physical native10 baseline.
 
 ## Credit and licence
 
-- [nskier/blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06) supplied the RV32 toolchain, runtime and network starting point. The [modified network overlay](blood-node/net/README.md) retains its [MIT notice](blood-node/net/LICENSE.blood-esp).
-- [Vincent Koc’s Blood Anything 0.3.0](https://github.com/vincentkoc/blood-anything/releases/tag/v0.3.0) helped translate a [cue selector](firmware/cues/eyes.c) and an [adapted stock hexadecimal helper](blood-node/port/README.md), not the entire node. The C files are reference inputs, not the runtime node.
-- [REA 7.1.0](https://github.com/morluto/rea/tree/322824cfdf4614285091d56943686a63168a056d) inspected the linked ELF and a synthetic flash layout. [OpenClaw’s ESP node v1.4.1](https://github.com/openclaw/esp-openclaw-node/tree/v1.4.1) provided the baseline.
+Thank you to the people who made these experiments possible:
+
+- **[@nskier](https://github.com/nskier)** built [blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06), our starting point for the RV32 toolchain, runtime and network stack. The [modified network overlay](blood-node/net/README.md) retains its [MIT notice](blood-node/net/LICENSE.blood-esp).
+- **[Anomaly (@anomalyco)](https://github.com/anomalyco)** and contributors built [Blood](https://github.com/anomalyco/blood), the language and compiler, and [Tear](https://github.com/anomalyco/tear), which we use for property tests.
+- **[Vincent Koc (@vincentkoc)](https://github.com/vincentkoc)** created [Blood Anything](https://github.com/vincentkoc/blood-anything). We used [version 0.3.0](https://github.com/vincentkoc/blood-anything/releases/tag/v0.3.0) to help port the [cue selector](firmware/cues/eyes.c) and an [adapted hexadecimal helper](blood-node/port/README.md), not the entire node. Those C files are reference inputs.
+- **[@morluto](https://github.com/morluto)** and contributors built [REA (Reverse Engineer Anything)](https://github.com/morluto/rea). We used [REA 7.1.0](https://github.com/morluto/rea/tree/322824cfdf4614285091d56943686a63168a056d) to inspect the linked ELF and a synthetic flash layout.
+- **[OpenClaw’s ESP node v1.4.1](https://github.com/openclaw/esp-openclaw-node/tree/v1.4.1)** provided the baseline for the [same-board comparison](#on-the-physical-board).
 
 [MIT](LICENSE) applies to original work. The adapted OpenClaw helper retains its [Apache-2.0 terms](blood-node/port/LICENSE.stock). External tools and radio libraries retain their own terms; they are not redistributed here.
