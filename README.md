@@ -83,8 +83,9 @@ The measurements above are for **native10**, not these separate experiments.
 [Native13](candidates/native13/README.md) tests lease renewal and rebinding.
 [Native14](candidates/native14/README.md) combines it with acknowledged LED clearing,
 fault lockout and recovery. [Native15](candidates/native15/README.md) moves the
-driver's CPU-frequency decoder from C into Blood. These do not change the
-physical baseline or establish a new hardware result.
+driver's CPU-frequency decoder from C into Blood. [Native16](candidates/native16/README.md)
+links the Blood A/B store into the node against **simulated raw media only**.
+Never flash it. None of these changes the physical native10 baseline.
 
 ## Credit and licence
 

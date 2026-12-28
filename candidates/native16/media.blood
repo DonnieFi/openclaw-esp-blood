@@ -1,0 +1,45 @@
+namespace blue
+
+// Simulator only. The radio ABI carries raw 32 KiB RAM snapshots, NEVER
+// a device profile. A normal C store returns at most 16,368 bytes, so
+// refuse it before attempting any save. No sector driver is provided.
+priv struct Media {
+    raw: [u8; 32768]
+}
+
+// Fill the caller's return slot directly, avoiding a second 32 KiB
+// aggregate temporary. Only a complete snapshot is ever consumed.
+priv fn Media.new() -> Media { Media { raw: [0; 32768] } }
+
+impl abstore.Flash for Media {
+    fn read(m: Media, at: u64) -> u8 { m.raw[at] }
+
+    fn erase(mut m: Media, at: u64) -> bool {
+        if at % 4096 != 0 || at > 32768 - 4096 { return false }
+        for i in 0u64..4096 { m.raw[at + i] = 0xff }
+        true
+    }
+
+    fn program(mut m: Media, at: u64, src: [u8]) -> bool {
+        if at >= 32768 || at % 4 != 0 || src.len() % 4 != 0 { return false }
+        if src.len() > 256 - at % 256 { return false }
+        for i in 0..src.len() { m.raw[at + i] &= src[i] }
+        true
+    }
+}
+
+priv fn profile_load(mut dst: [u8], n: u32) -> i32 needs { Radio } {
+    if n != 336 || dst.len() != 336 { return -2 }
+    let media = Media.new()
+    if Radio.flash_load(mut media.raw, 32768) != 32768 { return -1 }
+    abstore.load(media, mut dst)
+}
+
+priv fn profile_save(src: [u8], n: u32) -> i32 needs { Radio } {
+    if n != 336 || src.len() != 336 { return -2 }
+    let media = Media.new()
+    if Radio.flash_load(mut media.raw, 32768) != 32768 { return -1 }
+    let rc = abstore.save(mut media, src)
+    if rc != 0 { return rc }
+    Radio.flash_save(media.raw, 32768)
+}
