@@ -55,3 +55,34 @@ power-loss behavior or a working restore path. In particular, two copies of
 the wrong board can agree. Verify those separately with an operator. A stop
 is a reason to investigate, **not** a reason to replace a pin or erase data.
 Simulator-only native16 is not a hardware target.
+
+## In-memory interruption rehearsal
+
+Run from the repository root with Python 3.10+ on Linux. Supply **only**
+the three pinned build products, not a device, capture or combined image:
+
+```sh
+python3 -B recovery/rehearse.py "$LOADER_BIN" "$TABLE_BIN" .local/native/native10/blue-4m.bin
+```
+
+The first two arguments are the 22,064-byte loader and 3,072-byte partition
+table referenced above. Inputs must match the sizes and SHA-256 values in
+[check.py](check.py). The rehearsal needs no real settings. It builds a
+synthetic 4 MiB reference in RAM with generated profiles and a nonblank
+160-byte tail; it never writes that reference, damaged data or a restore file.
+
+- Invert each successive sector in memory. At **193** boundaries, reject
+  the resulting mismatch and recover a separate copy from the saved sectors.
+- On the reverse trip, interrupt each sector after 0, 1, 256 and 4,095
+  bytes have been put back following a modeled erase. Each of the **772**
+  incomplete states must fail comparison before a fresh recovery attempt.
+- Check the final app byte and both tail endpoints. A one-byte tail change
+  passes an app-only comparison but fails full readback. Changes at **10**
+  protected offsets, including both settings slots, must block recovery.
+
+The model checks the exact interrupted footprint before each attempt,
+then requires full 4 MiB equality after recovery. It assumes the
+original reference remains intact and accessible, and that nothing else
+changes. It does not simulate boot, flash physics, reset timing, device
+security, storage wear, or availability of a recovery transport. **A
+passing rehearsal is not a tested backup or permission to flash.**

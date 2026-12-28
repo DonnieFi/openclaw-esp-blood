@@ -96,20 +96,24 @@ def verify(a, b, restored=None):
 
 
 def read_capture(path, seen):
+    return read_regular(path, SIZE, seen)
+
+
+def read_regular(path, size, seen):
     # Linux: first obtain a path handle without activating a device or blocking
     # on a FIFO. Reopen only the same proved regular file, not the pathname.
     fd = os.open(path, os.O_PATH | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
-        require(stat.S_ISREG(info.st_mode) and info.st_size == SIZE,
-                "expected a regular 4 MiB file")
+        require(stat.S_ISREG(info.st_mode) and info.st_size == size,
+                "expected a regular file of the exact required size")
         key = info.st_dev, info.st_ino
         require(key not in seen, "reused file; require separate captures")
         seen.add(key)
         with open(f"/proc/self/fd/{fd}", "rb") as source:
-            data = source.read(SIZE + 1)
+            data = source.read(size + 1)
         after = os.fstat(fd)
-        require(len(data) == SIZE and info.st_size == after.st_size
+        require(len(data) == size and info.st_size == after.st_size
                 and info.st_mtime_ns == after.st_mtime_ns
                 and info.st_ctime_ns == after.st_ctime_ns, "capture changed during read")
         return data
