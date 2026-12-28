@@ -1,0 +1,63 @@
+namespace eyes.tests
+
+test "bound BOOT cancel before first frame still requires a driver clear" {
+    let p = eyes.Player.new()
+    p.bindOutput()
+    assert !p.sample(false,40) && !p.sample(true,41) && p.sample(true,81)
+    p.stop()
+    p.ack(2,true) // unsolicited: no clear issued yet
+    assert p.clear && !p.outputKnown
+    assert p.tick(90)==2 && p.tick(91)==0
+    assert !p.sample(false,101) && !p.sample(false,141)
+    assert !p.sample(true,142) && !p.sample(true,182)
+    assert p.buttons==1 && p.runs==1 && p.completed==0
+    p.ack(1,true) // wrong operation
+    assert p.clear && p.frames==0 && !p.outputKnown
+    p.ack(2,true)
+    assert !p.clear && p.outputKnown && p.completed==0
+    assert !p.sample(true,200) // ignored BOOT cannot queue
+    assert !p.sample(false,205) && !p.sample(false,245)
+    assert !p.sample(true,250) && p.sample(true,290)
+}
+
+test "an unbound scheduler never claims physical output" {
+    let p = eyes.Player.new()
+    assert p.callsign(true,0)
+    p.stop()
+    assert p.tick(0)==2 && !p.clear
+    p.ack(2,true)
+    assert !p.outputKnown && p.completed==0
+    assert p.callsign(false,100) && p.tick(100)==1
+    assert p.tick(2000)==0 && !p.outputKnown
+    p.ack(0,true)
+    p.ack(2,true)
+    assert p.active && p.frames==0 && !p.outputKnown
+    p.ack(1,true)
+    p.ack(1,false)
+    assert p.frames==1 && p.faults==0 && p.outputKnown
+    p.stop()
+    assert p.tick(2001)==2 && !p.callsign(true,2002)
+    p.ack(2,true)
+    assert p.outputKnown && !p.clear
+}
+
+test "stop in flight cannot turn a stale ACK into completion" {
+    let p = eyes.Player.new()
+    p.bindOutput()
+    assert p.custom("00600000006000c8",1,0) && p.tick(0)==1
+    p.stop()
+    assert p.tick(1)==0 && !p.callsign(false,1)
+    p.ack(1,true)
+    assert p.clear && !p.outputKnown && p.frames==1
+    assert p.tick(2)==2
+    p.ack(2,true)
+    assert p.completed==0 && !p.clear
+    assert p.custom("00600000006000c8",1,3) && p.tick(3)==1
+    p.ack(1,true)
+    assert p.tick(203)==2
+    p.ack(2,false)
+    p.stop()
+    assert p.tick(204)==2
+    p.ack(2,true)
+    assert p.completed==0 && p.faults==1 && p.outputKnown
+}

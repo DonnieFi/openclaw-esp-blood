@@ -77,6 +77,14 @@ See [the build guide](BUILD.md) for the pinned compiler, source dependencies, ap
 
 A [separate physical reconnect](blood-node/docs/runtime-boundary.md#keep-the-evidence-separate) verified the saved session after a power cycle: **11/11 post-boot calls**, not part of the 25-call run. A controlled Wi-Fi outage remains unverified. The operator tooling for the original setup was tied to one bench and is intentionally excluded.
 
+## Offline candidates on this branch
+
+The measurements above are for **native10**, not these separate experiments.
+[Native13](candidates/native13/README.md) tests lease renewal and rebinding.
+[Native14](candidates/native14/README.md) combines it with acknowledged LED clearing,
+fault lockout and recovery. Neither changes the physical baseline or establishes
+a new hardware result.
+
 ## Credit and licence
 
 - [nskier/blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06) supplied the RV32 toolchain, runtime and network starting point. The [modified network overlay](blood-node/net/README.md) retains its [MIT notice](blood-node/net/LICENSE.blood-esp).
