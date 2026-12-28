@@ -1,8 +1,10 @@
 # Native10 recovery evidence · offline only
 
 This is a **file comparison**, not an installer or a hardware go-ahead.
-It has no serial, network, erase, write, boot or restore operation.
-Run the synthetic suite from the repository root on Linux with Python 3:
+The checker reads existing files only. It does not open a serial port,
+use the network or write to flash. The synthetic suite creates temporary
+local files and a FIFO. Run it from the repository root on Linux with
+Python 3.10 or newer:
 
 ```sh
 python3 -B recovery/test_check.py

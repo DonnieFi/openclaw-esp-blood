@@ -8,6 +8,10 @@
 
 > **Experimental, source-only.** Tested on a Reil Industrial Blue Eyes ESP32-C6FH4 with 4 MiB flash. Not an official OpenClaw distribution. No pre-paired binary or general-purpose installer is included.
 
+**Start with [native10](BUILD.md)** for the hardware-tested application. Its image was **43.2% smaller** than the stock application in the [same-board comparison](#on-the-physical-board). The [later candidates](#offline-candidates) are offline experiments, not upgrades to install.
+
+To explore without a board, [format a callsign](#try-the-command-format-without-hardware) or [run the synthetic recovery checks](recovery/README.md). Neither needs device credentials.
+
 ## What is actually Blood?
 
 | Layer | What runs there |
@@ -69,13 +73,21 @@ The other commands are `device.info`, `wifi.status`, `gpio.mode` and `gpio.read`
 
 The remote callsign took 8.006 s; the custom swap took 1.205 s. Two local runs took 8.004 s and 8.003 s. A 30 fps recording of a button run showed 240 frame intervals from red to off. [Measurements](blood-node/docs/hardware10/report.json) · [All six builds](blood-node/docs/hardware10/comparison.csv) · [Frame markers](blood-node/docs/hardware10/frames.csv) · [Optical timing](blood-node/docs/hardware10/camera.csv)
 
+### Reboots and recovery
+
+- **Cold boot:** The saved Gateway session was ready at 4.647 seconds of board uptime. [11/11 post-boot calls](blood-node/docs/runtime-boundary.md#keep-the-evidence-separate) succeeded, separate from the 25-call run above.
+- **Backup:** Two independent reads of all 4,194,304 bytes matched byte for byte and by SHA-256. The installed bootloader, partition table and 790,368-byte native10 application matched their reference builds. The board reconnected after a manual reset without re-pairing. No restore was attempted.
+- **Recovery rehearsal:** The [offline model](recovery/README.md#in-memory-interruption-rehearsal) checked 193 sector boundaries and 772 interrupted restores in RAM. The last sector contains **160 bytes beyond the application**. Comparing only the app would miss damage there.
+
+**Still unverified:** a physical restore, recovery after Wi-Fi loss without a reboot, and overnight endurance. Raw backups contain secrets and are not distributed.
+
 ## Build and check
 
 See [the build guide](BUILD.md) for the pinned compiler, source dependencies, app hash and offline tests. Both the application image and its source manifest were checked against the original hardware build. The 41 host tests and 32 isolated Gateway replies are separate from the hardware totals.
 
 **Network limits:** WPA2-PSK, DHCP and a same-subnet IPv4 Gateway on an isolated, trusted LAN. The signed challenge authenticates the client. It does not encrypt the plain WebSocket or establish server identity. Keep bearer tokens, device keys, radio credentials, raw flash and logs private. Never expose this build directly to the internet.
 
-A [separate physical reconnect](blood-node/docs/runtime-boundary.md#keep-the-evidence-separate) verified the saved session after a power cycle: **11/11 post-boot calls**, not part of the 25-call run. A controlled Wi-Fi outage remains unverified. The operator tooling for the original setup was tied to one bench and is intentionally excluded.
+The operator tooling for the original setup was tied to one bench and is intentionally excluded.
 
 ## Offline candidates
 
