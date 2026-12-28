@@ -53,7 +53,7 @@ CLI start to the first USB frame was approximately 1,658 ms for the callsign and
 - **Footprint: yes, for the tested build.** 790,368 vs 1,392,032 bytes: 601,664 fewer (43.222%). 745,632 bytes remain inside the same 1,536,000-byte app slot. This does not measure total flash or isolate the effect of programming language. Stock has a broader command surface.
 - **Response speed: not established.** Six fresh-process status calls per build. Stock median 1,665.318 ms (1,601.971–1,794.400) vs native 1,694.986 ms (1,654.554–1,991.651). Difference +29.668 ms; the ranges overlap. No cold-start, battery or throughput win was measured.
 - **Matched cue experiment: separate.** The historical C/Blood hybrid used 16 more app bytes and 4.30% more cycles in the matched cue loop. That is not a benchmark of the native networking stack.
-- **Connection durability: open.** A separate isolated fixture exercised saved-session reconnects; a physical cold boot and a controlled Wi-Fi interruption are still needed. The client uses unencrypted WebSockets on a trusted same-subnet LAN. Client signing is not transport security.
+- **Connection durability: partial.** Later, separate hardware checks verified a [cold boot](runtime-boundary.md#keep-the-evidence-separate) and [one managed Wi-Fi reconnect](wifi-reconnect.md) without a reboot. Neither is an endurance test. The client uses unencrypted WebSockets on a trusted same-subnet LAN. Client signing is not transport security.
 
 ## Data and scope
 

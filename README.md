@@ -76,10 +76,11 @@ The remote callsign took 8.006 s; the custom swap took 1.205 s. Two local runs t
 ### Reboots and recovery
 
 - **Cold boot:** The saved Gateway session was ready at 4.647 seconds of board uptime. [11/11 post-boot calls](blood-node/docs/runtime-boundary.md#keep-the-evidence-separate) succeeded, separate from the 25-call run above.
+- **Wi-Fi reconnect:** Blue Eyes [rejoined without rebooting](blood-node/docs/wifi-reconnect.md). The Gateway recorded a new connection 4.652 seconds after a single managed client reconnect was requested. The board opened a new authenticated session using its saved pairing.
 - **Backup:** Two independent reads of all 4,194,304 bytes matched byte for byte and by SHA-256. The installed bootloader, partition table and 790,368-byte native10 application matched their reference builds. The board reconnected after a manual reset without re-pairing. No restore was attempted.
 - **Recovery rehearsal:** The [offline model](recovery/README.md#in-memory-interruption-rehearsal) checked 193 sector boundaries and 772 interrupted restores in RAM. The last sector contains **160 bytes beyond the application**. Comparing only the app would miss damage there.
 
-**Still unverified:** a physical restore, recovery after Wi-Fi loss without a reboot, and overnight endurance. Raw backups contain secrets and are not distributed.
+**Still unverified:** a physical restore, recovery after a sustained outage, and overnight endurance. Raw backups contain secrets and are not distributed.
 
 ## Build and check
 
