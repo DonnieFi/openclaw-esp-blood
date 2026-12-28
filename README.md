@@ -82,8 +82,9 @@ A [separate physical reconnect](blood-node/docs/runtime-boundary.md#keep-the-evi
 The measurements above are for **native10**, not these separate experiments.
 [Native13](candidates/native13/README.md) tests lease renewal and rebinding.
 [Native14](candidates/native14/README.md) combines it with acknowledged LED clearing,
-fault lockout and recovery. Neither changes the physical baseline or establishes
-a new hardware result.
+fault lockout and recovery. [Native15](candidates/native15/README.md) moves the
+driver's CPU-frequency decoder from C into Blood. These do not change the
+physical baseline or establish a new hardware result.
 
 ## Credit and licence
 

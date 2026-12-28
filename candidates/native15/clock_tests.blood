@@ -1,0 +1,16 @@
+namespace lamps.tests
+
+test "PCR high source only honors forced 120 without a divider" {
+    assert lamps.clock_mhz(0x10000, 0xff) == 160
+    assert lamps.clock_mhz(0x10000, 0x100ff) == 120
+    assert lamps.clock_mhz(0x10000, 0x101ff) == 80
+    assert lamps.clock_mhz(0x10000, 0x200) == 53
+    assert lamps.clock_mhz(0x10000, 0xff00) == 0
+}
+
+test "other selectors use the low byte and truncate MHz" {
+    assert lamps.clock_mhz(0, 0x1ff00) == 40
+    assert lamps.clock_mhz(0x20000, 0x1ff01) == 20
+    assert lamps.clock_mhz(0x30000, 2) == 13
+    assert lamps.clock_mhz(0xffffffff, 0xffffffff) == 0
+}

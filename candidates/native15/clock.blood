@@ -1,0 +1,13 @@
+namespace lamps
+
+// C6 PCR decode, matching the pinned blood-esp Wi-Fi runtime (39098ca5).
+// Integer MHz, not a clock measurement. Only the HS path honors FORCE_120M.
+pub fn clock_mhz(sysclk: u32, cpuf: u32) -> u32 {
+    let selector = (sysclk >> 16) & 3
+    if selector == 1 {
+        let divider = (cpuf >> 8) & 255
+        if divider == 0 && (cpuf & 0x1_0000) != 0 { return 120 }
+        return 160u32 / (divider + 1)
+    }
+    40u32 / ((cpuf & 255) + 1)
+}
