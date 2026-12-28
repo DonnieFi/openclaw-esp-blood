@@ -40,6 +40,10 @@ ROOT=$(bash candidates/native16/stage.sh)
     sha256sum -c ../.local/native/native16/sources.sha256)
 ```
 
+Staging prints a warning on stderr and leaves `SIMULATION-ONLY.txt` in
+the staged root. Both `blue-4m.bin` and `native16.bin` are simulator artifacts,
+not installation images.
+
 Use **both** manifests. The unchanged builder inventories 48 entries;
 `abstore.sha256` separately covers the imported source and package.
 The two fresh stages matched both manifests and both artifacts.

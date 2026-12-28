@@ -2,6 +2,12 @@
 
 This is a buildable **application** and evidence, not a flash dump or a first-use installer. All commands below run from the repository root without accessing a board.
 
+These commands build the **native10 hardware baseline** from the repository root.
+A build name only labels the output; it does not select a different implementation.
+The [staged experiments](README.md#offline-candidates) are separate.
+**Never install a candidate BIN.** In particular, native16 uses simulated storage
+even though the unchanged builder emits ordinary-looking filenames.
+
 ## Dependencies
 
 Tested on Linux x86-64 with [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), Clang/LLVM/LLD 19.1.7 with the RISC-V backend, Python 3.13 and esptool 5.7.0. Put the tools on `PATH`. Set `BE` to the absolute path of a clean [nskier/blood-esp checkout](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06) at `39098ca5f6d9c5b92ae1b49b77b263cda110ee06`. The builder checks this revision.
@@ -24,7 +30,7 @@ python3 blood-node/tools/radio.py .local/native/radio-v040.crate \
 bash blood-node/tools/build.sh native10
 ```
 
-Use a fresh source tree. The [builder](blood-node/tools/build.sh) generates the active-open TCP package, checks the overlay, runs the native Blood suites, reserves a 148 KiB application stack and repacks the ELF for **4 MiB, DIO, 80 MHz**. It checks selected symbols including the Blood login, invocation and pixel driver, as well as the expected stack boundary. It refuses to overwrite a previous output directory. For later experiments use a fresh name such as `native11`.
+Use a fresh source tree. The [builder](blood-node/tools/build.sh) generates the active-open TCP package, checks the overlay, runs the native Blood suites, reserves a 148 KiB application stack and repacks the ELF for **4 MiB, DIO, 80 MHz**. It checks selected symbols including the Blood login, invocation and pixel driver, as well as the expected stack boundary. It refuses to overwrite a previous output directory. Use a fresh output directory when reproducing native10.
 
 ```sh
 (cd .local/native/native10 && sha256sum -c SHA256SUMS)

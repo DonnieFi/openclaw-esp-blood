@@ -77,7 +77,7 @@ See [the build guide](BUILD.md) for the pinned compiler, source dependencies, ap
 
 A [separate physical reconnect](blood-node/docs/runtime-boundary.md#keep-the-evidence-separate) verified the saved session after a power cycle: **11/11 post-boot calls**, not part of the 25-call run. A controlled Wi-Fi outage remains unverified. The operator tooling for the original setup was tied to one bench and is intentionally excluded.
 
-## Offline candidates on this branch
+## Offline candidates
 
 The measurements above are for **native10**, not these separate experiments.
 [Native13](candidates/native13/README.md) tests lease renewal and rebinding.

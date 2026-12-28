@@ -30,5 +30,8 @@ sed -i 's/Radio\.flash_load(/profile_load(/g; s/Radio\.flash_save(/profile_save(
 cp "$root/candidates/native16/media.blood" app/
 # The original builder only inventories its original package directories.
 sha256sum abstore/*.blood > "$stage/abstore.sha256"
+warning='SIMULATION ONLY: native16 uses raw RAM slots. Never flash blue-4m.bin or native16.bin.'
+printf '%s\n' "$warning" > "$stage/SIMULATION-ONLY.txt"
+printf '%s\n' "$warning" >&2
 trap - EXIT
 printf '%s\n' "$stage"
