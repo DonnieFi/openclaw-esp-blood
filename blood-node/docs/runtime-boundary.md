@@ -17,37 +17,50 @@ Gateway runs off-board. Neither the stock C node nor a host relay runs this loop
 These are source-level extern bindings, not a count of linker symbols.
 [Check the linked image](../../BUILD.md#verify-the-symbol-table) separately.
 
+## How much is Blood?
+
+The first measure counts implementation files in the node workspace, including the prepared network package but excluding tests and package manifests. The second measures the size of **Blood-named functions in the linked application**. These figures describe different things.
+
+| Build | Blood app files | Bytes in `blood$` functions | All executable bytes | Named coverage |
+| --- | ---: | ---: | ---: | ---: |
+| [native10](hardware10.md) · board | 23 / 23 | 322,274 | 694,468 | **46.4%** |
+| [native16](../../candidates/native16/README.md) · offline | 26 / 26 | 326,440 | 698,568 | **46.7%** |
+
+Count non-empty function symbols beginning with the literal prefix `blood$` inside allocated executable sections. Check the ranges for overlap before summing them. We checked the ELF symbol sizes against `llvm-nm -S --defined-only`. The denominator includes the vendor libraries but excludes ROM, the separate second stage, app data and packaging. Optimization can inline C into a Blood function or give a Blood entry another name. **The remainder is not a count of C bytes.**
+
 ## What the linker included
 
-The Wi-Fi driver is **not all in ROM**. In the [hardware build](hardware10.md),
-`esp_wifi_start` and `esp_wifi_connect_internal` are in the application’s
-flash-mapped code from `libnet80211.a`. The interrupt table and startup come
-from `start_wifi.o`. The ESP-IDF second stage is separate from this app.
+The driver is **not all in ROM**. In the [hardware build](hardware10.md), `esp_wifi_start` and `esp_wifi_connect_internal` are in flash-mapped code from `libnet80211.a`. The startup and interrupt table come from `start_wifi.o`.
 
-| Link input | Bytes in executable sections |
-| --- | ---: |
-| `native10.o` — Blood and C runtime code, optimized together | 327,856 |
-| Seven archives from the Espressif package, including support code | 345,106 |
-| `wifi_osi.o`, `wifi_phy_c6.o`, `flash_store.o` — separately compiled C | 20,534 |
-| `start_wifi.o` — assembly | 970 |
-| Section padding | 2 |
-| **Total** | **694,468** |
+| Link input in executable sections | native10 | native16 |
+| --- | ---: | ---: |
+| Application object · Blood and C optimized together | 327,856 | 331,954 |
+| Seven Espressif package archives, including support code | 345,106 | 345,106 |
+| `wifi_osi.o`, `wifi_phy_c6.o`, `flash_store.o` · separately compiled C | 20,534 | 20,534 |
+| `start_wifi.o` · assembly | 970 | 970 |
+| Section padding | 2 | 4 |
+| **Total bytes** | **694,468** | **698,568** |
 
-These are static contributions to `.flash.text` (631,388 bytes) and
-`.iram1.text` (63,080 bytes), **not** the 790,368-byte packed app or a
-trace of what executed. Even setting the whole vendor package aside,
-21,504 bytes come from separate C and assembly objects. The compiler
-[also merges C](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/ir_pipeline/retarget_rv32.py#L1428-L1455)
-into `native10.o`, so its size is not a count of Blood bytes.
+Of the twelve input archives, seven contributed executable bytes: `libnet80211`, `libpp`, `libwpa_supplicant`, `libphy`, `libprintf`, `libcore` and `libmesh`. **The separately linked C, assembly and archive totals did not shrink in native16.** Its added Blood code tests a clock decoder and settings policy on simulated media. It does not remove the hardware driver.
 
-To check the numbers, use the [retained objects from native10](../../BUILD.md)
-and repeat the [pinned LLD link](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/ir_pipeline/retarget_rv32.py#L1635-L1674)
-with the same input order and 148 KiB stack, a fresh output path and
-`-Map=native10.map`. Compare the new ELF byte for byte with the original
-before summing the input section sizes inside the two ranges above.
-Group archive members by archive; do not count symbols or output sections
-again. The relink matched both the [original ELF and repacked app](../../BUILD.md#verify-the-symbol-table).
-Keep the map local: it contains build paths.
+Even setting aside the vendor package, 21,504 bytes come from separate C and assembly objects. The compiler [also merges C](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/ir_pipeline/retarget_rv32.py#L1428-L1455) into the app object. For native10 these figures cover `.flash.text` (631,388 bytes) and `.iram1.text` (63,080 bytes), not the 790,368-byte packed app or a trace of what executed.
+
+### Calls across the object boundary
+
+Run `llvm-nm -u` on the **application object before final linking**, not just the ELF. Both objects referenced the same 17 outside names:
+
+- **5 in factory ROM:** `ets_delay_us`, `ets_printf`, `uart_tx_flush`, `memcpy` and `memset`.
+- **12 in the linked C services:** `wifi_flash_load`, `wifi_flash_save`, `wifi_hw_random32`, `wifi_rt_free_heap`, `wifi_rt_get_mac`, `wifi_rt_init_sta`, `wifi_rt_now_ms`, `wifi_rt_poll_reconnect`, `wifi_rt_poll_rx`, `wifi_rt_send_tx`, `wifi_rt_status` and `wifi_rt_yield`.
+
+Both final ELFs have **zero unresolved names** because the linker found the destinations. That does not mean zero dependencies. The 17 count excludes references from the other objects and archives. It counts names, not call sites, calls executed or features used. In particular, linked flash functions do not establish that native16 writes real flash.
+
+These are separate from [Flight + Duet’s static call check](https://github.com/DonnieFi/esp-blood/blob/93e3d739392afc06bf8688ad104c60afa21d2ec8/docs/firstlight/physical-pair.md#calls-and-libraries). The same names `memcpy` and `memset` in that program resolve to Blood code, not ROM.
+
+### Check the counts
+
+To check the numbers, use the [retained objects from native10](../../BUILD.md) or a [staged native16 build](../../candidates/native16/README.md). Repeat the [pinned LLD link](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/ir_pipeline/retarget_rv32.py#L1635-L1674) with the same input order and 148 KiB stack, a fresh output path and a map option such as `-Map=native10.map`. Compare the new ELF byte for byte with its original before summing the input section sizes inside the two executable ranges. Group archive members by archive; do not count symbols or output sections again.
+
+Both relinks matched their respective ELFs. The native10 repack also matched the [original app](../../BUILD.md#verify-the-symbol-table). Keep maps local: they contain build paths.
 
 ## Keep the evidence separate
 

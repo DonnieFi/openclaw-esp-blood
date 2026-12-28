@@ -2,35 +2,40 @@
 
 # openclaw-esp-blood
 
-**A bare-metal OpenClaw node written in Blood, tested over Wi-Fi on a real ESP32-C6.** One Gateway command carries the entire light show. The board schedules the changes itself. A press of the right-hand BOOT button starts the same callsign locally.
+**Tap BOOT or send one OpenClaw command.** A Blue Eyes ESP32-C6 plays an eight-second light show, timing every change itself. Our **native10** node connects over real Wi-Fi, opens a WebSocket and signs in. The board runs without the stock C OpenClaw app, FreeRTOS or lwIP.
 
-[Hardware report](blood-node/docs/hardware10.md) · [Six-build comparison (PDF)](blood-node/docs/blue-eyes-comparison.pdf) · [Flowchart (PDF)](blood-node/docs/blue-eyes-native.pdf) · [Offline preview](blood-node/docs/blue-eyes-native.html) · [Flight + Duet](https://github.com/DonnieFi/esp-blood)
+Thanks to [@nskier’s blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06) for the compiler tools, hardware support and Blood TCP/IP stack. The [echo example](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/examples/wifi_echo/main.blood) listens for a call. [Our client](#from-echo-server-to-connected-device) makes one.
 
-> **Experimental, source-only.** Tested on a Reil Industrial Blue Eyes ESP32-C6FH4 with 4 MiB flash. Not an official OpenClaw distribution. No pre-paired binary or general-purpose installer is included.
+[Build native10](BUILD.md) · [Hardware report](blood-node/docs/hardware10.md) · [Try the command format offline](#try-the-command-format-without-hardware) · [Flowchart (PDF)](blood-node/docs/blue-eyes-native.pdf)
 
-**Start with [native10](BUILD.md).** It answered **25/25 requests** on the physical board. The [same-board comparison](#on-the-physical-board) measured a **43.2% smaller app** than stock, with fewer features and no proven speedup.
+<a name="three-variants"></a>
+## Three ways to use Blood on the ESP32-C6
 
-To explore without a board, [format a callsign](#try-the-command-format-without-hardware) or [run the synthetic recovery checks](recovery/README.md). Neither needs device credentials.
+| I want to… | Start here | What ran |
+| --- | --- | --- |
+| **Use real Wi-Fi** | [native10 · hardware](BUILD.md) | [25/25 replies](#on-the-physical-board), four light shows and a [reconnect](blood-node/docs/wifi-reconnect.md). **46.4%** of linked code in Blood-named functions. |
+| **Try more Blood below the app** | [native16 · offline lab](candidates/native16/README.md) | Blood decodes the clock setting and manages two settings slots. **46.7%** by the same measure. Storage is simulated. **Never flash it.** |
+| **Run without a C runtime** | [Flight + Duet · hardware proof][pair] | A separate Blood loader and two peers on one core. **100%** of the pair’s instruction bytes traced to Blood. PING and PONG crossed RAM, **not Wi-Fi**. |
+
+**Both node apps are 100% Blood source** (23/23 and 26/26 implementation files). The percentages in the first two rows count named functions, not exact language shares. Both builds still link C services, assembly startup and Espressif libraries. [See the byte counts and calls](blood-node/docs/runtime-boundary.md#how-much-is-blood).
+
+**Only native10 ran over Wi-Fi.** It uses the ESP-IDF bootloader, not Flight. [Compare the three layers][compare] or try the [USB-only preflight][usb] with the existing bootloader.
+
+> **Experimental, source-only.** The Wi-Fi result used a Reil Industrial Blue Eyes ESP32-C6FH4 with 4 MiB flash. No pre-paired binary, general-purpose installer or official OpenClaw distribution is provided.
+
+[pair]: https://github.com/DonnieFi/esp-blood/blob/93e3d739392afc06bf8688ad104c60afa21d2ec8/docs/firstlight/physical-pair.md
+[compare]: https://github.com/DonnieFi/esp-blood/blob/93e3d739392afc06bf8688ad104c60afa21d2ec8/docs/variants.md
+[usb]: https://github.com/DonnieFi/esp-blood/blob/93e3d739392afc06bf8688ad104c60afa21d2ec8/README.md#what-runs-on-the-board
 
 ## From echo server to connected device
 
-[@nskier’s Wi-Fi example](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/examples/wifi_echo/main.blood) joins a network or creates one, listens on TCP port 7 and echoes incoming bytes. It already handles DHCP, reconnects and a persistent boot counter. We built on that stack.
+The upstream example already supports DHCP, reconnects and a persistent boot counter. It listens on TCP port 7 and echoes incoming bytes. We extended that stack:
 
 1. The C6 **opens the connection** with [`NetStack.dial()`](blood-node/net/overlay/stack.blood#L83). It does not wait for an incoming TCP client.
 2. The [session loop](blood-node/app/gateway.blood) upgrades to WebSocket, [signs the login challenge](blood-node/core/auth.blood#L65) and saves the approved session for reconnects.
 3. The [dispatcher](blood-node/core/commands.blood#L152) handles six commands. A single write starts an [eight-second program](blood-node/core/pattern.blood#L55) that the board plays through [its pixel driver](blood-node/led/lamps.blood#L108).
 
 This is an outbound client and a device application, not a new Wi-Fi driver. The **application** is Blood; the complete firmware is not.
-
-## Three variants
-
-| Variant | What changes | Where it ran |
-| --- | --- | --- |
-| [native10](BUILD.md) | Blood handles the network above the vendor driver, the signed OpenClaw session and the light show. C services, assembly startup and the ESP-IDF bootloader remain. | **Hardware:** real Wi-Fi, [25/25 replies](#on-the-physical-board) and a [reconnect](blood-node/docs/wifi-reconnect.md). |
-| [native16](candidates/native16/README.md) | Moves the LED driver’s clock decoder and A/B settings logic into Blood. Uses simulated media, not a replacement flash driver. | **Offline only. Never flash it.** |
-| [Flight + Duet](https://github.com/DonnieFi/esp-blood/blob/e3bf28847dd364eb37722128ad8e6a2207fbf3cb/docs/firstlight/c6-roots.md) | Separate Blood startup, loader and two network peers. No linked C runtime or vendor radio. | **RV32 simulation:** packets cross shared memory. The physical RAM trial produced no application receipt. |
-
-Only native10 demonstrated physical Wi-Fi. It does **not** boot through Flight. See the [offline candidates](#offline-candidates) for the intermediate steps.
 
 ## What is actually Blood?
 
@@ -111,6 +116,8 @@ See [the build guide](BUILD.md) for the pinned compiler, source dependencies, ap
 The operator tooling for the original setup was tied to one bench and is intentionally excluded.
 
 ## Offline candidates
+
+[Offline preview](blood-node/docs/blue-eyes-native.html) · [Six-build comparison (PDF)](blood-node/docs/blue-eyes-comparison.pdf) · [Synthetic recovery checks](recovery/README.md)
 
 The measurements above are for **native10**, not these separate experiments.
 [Native13](candidates/native13/README.md) tests lease renewal and rebinding.
