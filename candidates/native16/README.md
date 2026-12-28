@@ -28,7 +28,7 @@ does not simulate power loss partway through a sector operation. See the
 ## Reproduce offline
 
 Use the [native15 prerequisites](../native15/README.md). Set `ESP_BLOOD` to
-an existing local esp-blood checkout containing the private runtime commit
+an existing local esp-blood checkout containing the pinned runtime commit
 `5afbb6191e85f0e73f5aa10f7760fdb61c4f70d1`. Staging reads two pinned blobs using Git;
 it neither switches that checkout nor fetches anything.
 

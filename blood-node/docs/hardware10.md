@@ -8,7 +8,7 @@
 
 The node application, DHCP/ARP and TCP client, WebSocket handling, signed OpenClaw session, command dispatch, button handling and two-pixel RMT player run on the C6 in Blood. There is no stock C OpenClaw node, FreeRTOS, lwIP or Python relay in the device path. This is **not** a wholly Blood binary. The existing bootloader, C and assembly runtime and Espressif radio binaries remain. A normal OpenClaw Gateway still runs off-board.
 
-The compiler was Blood 0.0.25 targeting RV32 via [nskier/blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06). Vincent Koc’s [Blood Anything 0.3.0](https://github.com/vincentkoc/blood-anything/releases/tag/v0.3.0) assisted with two small functions: the cue selector (240/240 distinct host inputs) and an adapted stock hex helper (256/256 byte values). The application was not auto-translated as a whole. [REA 7.1.0](https://github.com/mvanhorn/rea/tree/322824cfdf4614285091d56943686a63168a056d) inspected the ELF and a synthetic 4 MiB layout. That static check is independent of physical execution.
+The compiler was Blood 0.0.25 targeting RV32 via [nskier/blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06). Vincent Koc’s [Blood Anything 0.3.0](https://github.com/vincentkoc/blood-anything/releases/tag/v0.3.0) assisted with two small functions: the cue selector (240/240 distinct host inputs) and an adapted stock hex helper (256/256 byte values). The application was not auto-translated as a whole. [REA 7.1.0](https://github.com/morluto/rea/tree/322824cfdf4614285091d56943686a63168a056d) inspected the ELF and a synthetic 4 MiB layout. That static check is independent of physical execution.
 
 ## Chain of evidence
 

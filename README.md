@@ -2,15 +2,35 @@
 
 # openclaw-esp-blood
 
-**An OpenClaw node application written in Blood for the ESP32-C6.** One Gateway command carries the entire light show. The board schedules the changes itself. A press of the right-hand BOOT button starts the same callsign locally.
+**A bare-metal OpenClaw node written in Blood, tested over Wi-Fi on a real ESP32-C6.** One Gateway command carries the entire light show. The board schedules the changes itself. A press of the right-hand BOOT button starts the same callsign locally.
 
-[Hardware report](blood-node/docs/hardware10.md) · [Six-build comparison (PDF)](blood-node/docs/blue-eyes-comparison.pdf) · [Flowchart (PDF)](blood-node/docs/blue-eyes-native.pdf) · [Offline preview](blood-node/docs/blue-eyes-native.html) · [Standalone preflight](https://github.com/DonnieFi/esp-blood)
+[Hardware report](blood-node/docs/hardware10.md) · [Six-build comparison (PDF)](blood-node/docs/blue-eyes-comparison.pdf) · [Flowchart (PDF)](blood-node/docs/blue-eyes-native.pdf) · [Offline preview](blood-node/docs/blue-eyes-native.html) · [Flight + Duet](https://github.com/DonnieFi/esp-blood)
 
 > **Experimental, source-only.** Tested on a Reil Industrial Blue Eyes ESP32-C6FH4 with 4 MiB flash. Not an official OpenClaw distribution. No pre-paired binary or general-purpose installer is included.
 
-**Start with [native10](BUILD.md)** for the hardware-tested application. Its image was **43.2% smaller** than the stock application in the [same-board comparison](#on-the-physical-board). The [later candidates](#offline-candidates) are offline experiments, not upgrades to install.
+**Start with [native10](BUILD.md).** It answered **25/25 requests** on the physical board. The [same-board comparison](#on-the-physical-board) measured a **43.2% smaller app** than stock, with fewer features and no proven speedup.
 
 To explore without a board, [format a callsign](#try-the-command-format-without-hardware) or [run the synthetic recovery checks](recovery/README.md). Neither needs device credentials.
+
+## From echo server to connected device
+
+[@nskier’s Wi-Fi example](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/examples/wifi_echo/main.blood) joins a network or creates one, listens on TCP port 7 and echoes incoming bytes. It already handles DHCP, reconnects and a persistent boot counter. We built on that stack.
+
+1. The C6 **opens the connection** with [`NetStack.dial()`](blood-node/net/overlay/stack.blood#L83). It does not wait for an incoming TCP client.
+2. The [session loop](blood-node/app/gateway.blood) upgrades to WebSocket, [signs the login challenge](blood-node/core/auth.blood#L65) and saves the approved session for reconnects.
+3. The [dispatcher](blood-node/core/commands.blood#L152) handles six commands. A single write starts an [eight-second program](blood-node/core/pattern.blood#L55) that the board plays through [its pixel driver](blood-node/led/lamps.blood#L108).
+
+This is an outbound client and a device application, not a new Wi-Fi driver. The **application** is Blood; the complete firmware is not.
+
+## Three variants
+
+| Variant | What changes | Where it ran |
+| --- | --- | --- |
+| [native10](BUILD.md) | Blood handles the network above the vendor driver, the signed OpenClaw session and the light show. C services, assembly startup and the ESP-IDF bootloader remain. | **Hardware:** real Wi-Fi, [25/25 replies](#on-the-physical-board) and a [reconnect](blood-node/docs/wifi-reconnect.md). |
+| [native16](candidates/native16/README.md) | Moves the LED driver’s clock decoder and A/B settings logic into Blood. Uses simulated media, not a replacement flash driver. | **Offline only. Never flash it.** |
+| [Flight + Duet](https://github.com/DonnieFi/esp-blood/blob/e3bf28847dd364eb37722128ad8e6a2207fbf3cb/docs/firstlight/c6-roots.md) | Separate Blood startup, loader and two network peers. No linked C runtime or vendor radio. | **RV32 simulation:** packets cross shared memory. The physical RAM trial produced no application receipt. |
+
+Only native10 demonstrated physical Wi-Fi. It does **not** boot through Flight. See the [offline candidates](#offline-candidates) for the intermediate steps.
 
 ## What is actually Blood?
 
@@ -21,11 +41,11 @@ To explore without a board, [format a callsign](#try-the-command-format-without-
 | Two eyes and a button | [Blood](blood-node/led/): direct RMT output on GPIO8 for two SK6812-EC20 pixels, GPIO9 button input. |
 | Underneath | The board retains its ESP-IDF bootloader. [blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/wifi_rt) supplies assembly startup and C services for clocks, scheduling, flash and Wi-Fi integration. Espressif supplies precompiled radio libraries. |
 
-The application runs bare-metal **without the stock C OpenClaw node, FreeRTOS or lwIP**. That is not the same as a binary made entirely of Blood. Python and shell tools build, check and format messages on a computer; they are not a USB relay. The Gateway still runs off-board.
+The native10 application runs bare-metal **without the stock C OpenClaw node, FreeRTOS or lwIP**. That is not the same as a binary made entirely of Blood. Python and shell tools build, check and format messages on a computer; they are not a USB relay. The Gateway still runs off-board.
 
 ### Inspect the linked application
 
-The [full symbol table](symbols.txt) comes from the same native10 ELF used for the hardware run. Search for `blood$eyes_eyes.invoke` (command dispatch), `blood$lamps_lamps.pair` (pixels) and `blood$blood_net_blood_net.NetStack.dial` (outbound TCP). The same file includes runtime services such as `esp_flash_save` and `wifi_rt_now_ms`. [Reproduce the listing and check the hashes](BUILD.md#verify-the-symbol-table).
+The [full symbol table](symbols.txt) comes from the same native10 ELF used for the hardware run. Search for `blood$eyes_eyes.invoke` (command dispatch), `blood$lamps_lamps.pair` (pixels) and `blood$blood_net_blood_net.NetStack.dial` (outbound TCP). [Check the hashes](BUILD.md#verify-the-symbol-table) or [see how many bytes came from each link input](blood-node/docs/runtime-boundary.md#what-the-linker-included).
 
 ## The callsign
 
@@ -104,6 +124,6 @@ Never flash it. None of these changes the physical native10 baseline.
 
 - [nskier/blood-esp](https://github.com/nskier/blood-esp/tree/39098ca5f6d9c5b92ae1b49b77b263cda110ee06) supplied the RV32 toolchain, runtime and network starting point. The [modified network overlay](blood-node/net/README.md) retains its [MIT notice](blood-node/net/LICENSE.blood-esp).
 - [Vincent Koc’s Blood Anything 0.3.0](https://github.com/vincentkoc/blood-anything/releases/tag/v0.3.0) helped translate a [cue selector](firmware/cues/eyes.c) and an [adapted stock hexadecimal helper](blood-node/port/README.md), not the entire node. The C files are reference inputs, not the runtime node.
-- [Matt’s REA 7.1.0](https://github.com/mvanhorn/rea/tree/322824cfdf4614285091d56943686a63168a056d) inspected the linked ELF and a synthetic flash layout. [OpenClaw’s ESP node v1.4.1](https://github.com/openclaw/esp-openclaw-node/tree/v1.4.1) provided the baseline.
+- [REA 7.1.0](https://github.com/morluto/rea/tree/322824cfdf4614285091d56943686a63168a056d) inspected the linked ELF and a synthetic flash layout. [OpenClaw’s ESP node v1.4.1](https://github.com/openclaw/esp-openclaw-node/tree/v1.4.1) provided the baseline.
 
 [MIT](LICENSE) applies to original work. The adapted OpenClaw helper retains its [Apache-2.0 terms](blood-node/port/LICENSE.stock). External tools and radio libraries retain their own terms; they are not redistributed here.

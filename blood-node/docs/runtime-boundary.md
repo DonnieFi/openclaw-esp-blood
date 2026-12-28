@@ -17,6 +17,38 @@ Gateway runs off-board. Neither the stock C node nor a host relay runs this loop
 These are source-level extern bindings, not a count of linker symbols.
 [Check the linked image](../../BUILD.md#verify-the-symbol-table) separately.
 
+## What the linker included
+
+The Wi-Fi driver is **not all in ROM**. In the [hardware build](hardware10.md),
+`esp_wifi_start` and `esp_wifi_connect_internal` are in the application’s
+flash-mapped code from `libnet80211.a`. The interrupt table and startup come
+from `start_wifi.o`. The ESP-IDF second stage is separate from this app.
+
+| Link input | Bytes in executable sections |
+| --- | ---: |
+| `native10.o` — Blood and C runtime code, optimized together | 327,856 |
+| Seven archives from the Espressif package, including support code | 345,106 |
+| `wifi_osi.o`, `wifi_phy_c6.o`, `flash_store.o` — separately compiled C | 20,534 |
+| `start_wifi.o` — assembly | 970 |
+| Section padding | 2 |
+| **Total** | **694,468** |
+
+These are static contributions to `.flash.text` (631,388 bytes) and
+`.iram1.text` (63,080 bytes), **not** the 790,368-byte packed app or a
+trace of what executed. Even setting the whole vendor package aside,
+21,504 bytes come from separate C and assembly objects. The compiler
+[also merges C](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/ir_pipeline/retarget_rv32.py#L1428-L1455)
+into `native10.o`, so its size is not a count of Blood bytes.
+
+To check the numbers, use the [retained objects from native10](../../BUILD.md)
+and repeat the [pinned LLD link](https://github.com/nskier/blood-esp/blob/39098ca5f6d9c5b92ae1b49b77b263cda110ee06/compiler/ir_pipeline/retarget_rv32.py#L1635-L1674)
+with the same input order and 148 KiB stack, a fresh output path and
+`-Map=native10.map`. Compare the new ELF byte for byte with the original
+before summing the input section sizes inside the two ranges above.
+Group archive members by archive; do not count symbols or output sections
+again. The relink matched both the [original ELF and repacked app](../../BUILD.md#verify-the-symbol-table).
+Keep the map local: it contains build paths.
+
 ## Keep the evidence separate
 
 - [Original hardware run](hardware10.md): **25/25** Gateway replies, two remote
