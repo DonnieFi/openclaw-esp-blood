@@ -77,3 +77,36 @@ The application is Blood, not the old C node. C services for scheduling,
 clock setup, register access and radio integration, assembly, ROM helpers
 and proprietary vendor libraries remain. This does not demonstrate an
 independent Wi-Fi runtime, a bootloader replacement or live recovery.
+
+## Session-save failures across reconnect
+
+[save_recovery.py](save_recovery.py) uses the same raw media rig. Run
+`save_recovery.run(base, "native16", checked_elf_sha256)` with the same
+imports and trusted EC20 simulator as above. It runs four cases:
+
+| First attempted save | First status | After signed reconnect | Signed restart |
+| --- | --- | --- | --- |
+| Normal | saved | no rewrite | no rewrite |
+| Storage returns an error | not saved | retry saves | no rewrite |
+| Storage reports success but discards the data | not saved | retry saves | no rewrite |
+| Prerequisite read reports only 336 bytes | not saved, no write attempted | retry saves | no rewrite |
+
+Each case verifies the entire initial and final media image, actual attempt
+counts, one durable write, disconnect via a simulated 250 ms station loss,
+a new signed session, and a fresh CPU instance with only the resulting
+snapshot carried across. The peer verifies signatures and ping/pong. The
+checks require a failed first save to be reported as such even though login
+succeeded.
+
+For the full matrix instead of the four-case smoke run:
+
+```python
+rig = raw_slots.make_rig(base)
+for fault in (None, "denied", "dropped", "short"):
+    for with_key in (False, True):
+        save_recovery.reconnect(rig, "native16", checked_elf_sha256, fault, with_key)
+```
+
+All eight combinations passed across the two byte-identical builds, with
+the reconnect peer either omitting or repeating the unchanged token. That
+is 24 **simulated** sign-ins (three per case), not a physical outage test.
