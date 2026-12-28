@@ -1,0 +1,121 @@
+// Appended after the existing native12 tests in a temporary network package.
+priv fn wire_request(mut frame: [u8], addr: blood_net.Ipv4Addr, dst: blood_net.Ipv4Addr,
+                     mac: blood_net.MacAddr) -> u32 needs { MockCtrl } {
+    assert MockCtrl.tx_count()==1
+    let n = MockCtrl.pop_tx(mut frame)
+    let .Some(ip) = blood_net.parse_ipv4(frame,n.to_u64()) else { assert false; return 0 }
+    let .Some(udp) = blood_net.parse_udp(frame,ip) else { assert false; return 0 }
+    assert ip.src==addr && ip.dst==dst
+    assert udp.src_port==68 && udp.dst_port==67
+    assert blood_net.MacAddr.read_from(frame,0)==mac
+    assert blood_net.Ipv4Addr.read_from(frame,54)==addr // BOOTP ciaddr
+    let opt: [u8;4] = [0;4]
+    assert find_dhcp_opt(frame,n.to_u64(),53,mut opt)==1 && opt[0]==3
+    if addr.is_zero() {
+        assert frame[52]==128
+        assert find_dhcp_opt(frame,n.to_u64(),50,mut opt)==4 && blood_net.Ipv4Addr.read_from(opt,0)==CLI1_IP
+        assert find_dhcp_opt(frame,n.to_u64(),54,mut opt)==4 && blood_net.Ipv4Addr.read_from(opt,0)==SRV_IP
+    } else {
+        assert frame[52]==0 && frame[53]==0
+        assert find_dhcp_opt(frame,n.to_u64(),50,mut opt)==0
+        assert find_dhcp_opt(frame,n.to_u64(),54,mut opt)==0
+    }
+    blood_net.read_u32_be(frame,46)
+}
+
+priv fn wire_case(t1: u32, t2: u32, renew: u64, rebind: u64) needs { blood_net.FrameDev, MockCtrl } {
+    let client=blood_net.NetStack.new(CLI1_MAC,blood_net.Ipv4Addr.ZERO,0)
+    let server=blood_net.DhcpServer.new(SRV_IP)
+    let arp=blood_net.ArpTable.new()
+    let frame: [u8;1536]=[0;1536]
+    client.enable_dhcp_client()
+    let _=client.poll()
+    let offer=lease_reply(mut server,mut arp,blood_net.DHCP_MSG_DISCOVER,60,mut frame)
+    assert MockCtrl.push_rx(frame,offer)
+    let _=client.poll()
+    let initial=wire_request(mut frame,blood_net.Ipv4Addr.ZERO,blood_net.Ipv4Addr.BROADCAST,blood_net.MacAddr.BROADCAST)
+    MockCtrl.advance_ms(1500)
+    let _=client.poll()
+    let ack=lease_reply(mut server,mut arp,blood_net.DHCP_MSG_REQUEST,60,mut frame)
+    if t1!=0 || t2!=0 {
+        let i: u64=282
+        while i+13<=ack.to_u64() && frame[i]!=255 { i+=2+frame[i+1].to_u64() }
+        assert i+13<=ack.to_u64() && frame[i]==255
+        frame[i]=58
+        frame[i+1]=4
+        blood_net.write_u32_be(mut frame,i+2,t1)
+        frame[i+6]=59
+        frame[i+7]=4
+        blood_net.write_u32_be(mut frame,i+8,t2)
+        frame[i+12]=255
+        assert blood_net.write_udp_packet(mut frame,blood_net.MacAddr.BROADCAST,SRV_MAC,SRV_IP,
+            blood_net.Ipv4Addr.BROADCAST,10,67,68,(ack-42).to_u16())==ack
+    }
+    assert MockCtrl.push_rx(frame,ack)
+    let _=client.poll()
+    assert client.has_ip() && MockCtrl.pop_tx(mut frame)==42
+    let start=blood_net.FrameDev.now_ms()
+    MockCtrl.set_now_ms(start+renew-1)
+    let _=client.poll()
+    assert MockCtrl.tx_count()==0
+    MockCtrl.advance_ms(1)
+    let _=client.poll()
+    let xid=wire_request(mut frame,CLI1_IP,SRV_IP,SRV_MAC)
+    assert xid!=initial
+    MockCtrl.set_now_ms(start+rebind-1)
+    let _=client.poll()
+    assert wire_request(mut frame,CLI1_IP,SRV_IP,SRV_MAC)==xid
+    MockCtrl.advance_ms(1)
+    let _=client.poll()
+    assert wire_request(mut frame,CLI1_IP,blood_net.Ipv4Addr.BROADCAST,blood_net.MacAddr.BROADCAST)==xid
+    assert client.has_ip()
+}
+
+test "native13 T1 unicast and T2 broadcast use ciaddr" {
+    provide { MockFrameDev } { wire_case(0,0,30000,52500) }
+}
+test "native13 server T1 and T2 take priority" {
+    provide { MockFrameDev } { wire_case(10,25,10000,25000) }
+}
+test "native13 reversed timers fall back to ordered defaults" {
+    provide { MockFrameDev } { wire_case(50,20,30000,52500) }
+}
+
+// A matched transaction alone is not enough to grant or extend a lease.
+priv fn invalid_ack(wrong_server: bool) needs { blood_net.FrameDev, MockCtrl } {
+    let c=blood_net.NetStack.new(CLI1_MAC,blood_net.Ipv4Addr.ZERO,0)
+    let server=blood_net.DhcpServer.new(SRV_IP)
+    let arp=blood_net.ArpTable.new()
+    let frame: [u8;1536]=[0;1536]
+    c.enable_dhcp_client()
+    let _=c.poll()
+    let offer=lease_reply(mut server,mut arp,blood_net.DHCP_MSG_DISCOVER,60,mut frame)
+    assert MockCtrl.push_rx(frame,offer)
+    let _=c.poll()
+    let ack=lease_reply(mut server,mut arp,blood_net.DHCP_MSG_REQUEST,60,mut frame)
+    assert MockCtrl.push_rx(frame,ack)
+    let _=c.poll()
+    assert c.has_ip() && MockCtrl.pop_tx(mut frame)==42
+    let start=blood_net.FrameDev.now_ms()
+    MockCtrl.advance_ms(30000)
+    let _=c.poll()
+    let n=lease_reply(mut server,mut arp,blood_net.DHCP_MSG_REQUEST,60,mut frame)
+    assert frame[285]==54 && frame[291]==51
+    if wrong_server { frame[290]^=1 }
+    else { frame[291]=255 }
+    assert blood_net.write_udp_packet(mut frame,blood_net.MacAddr.BROADCAST,SRV_MAC,SRV_IP,
+        blood_net.Ipv4Addr.BROADCAST,10,67,68,(n-42).to_u16())==n
+    assert MockCtrl.push_rx(frame,n)
+    let _=c.poll()
+    assert c.has_ip() && c.dhcp_client.bound_ms==start && MockCtrl.tx_count()==0
+    MockCtrl.set_now_ms(start+60000)
+    let _=c.poll()
+    assert !c.has_ip() && c.dhcp_client.state==blood_net.DHCPC_DISCOVERING
+}
+
+test "native13 missing lease cannot extend the previous binding" {
+    provide { MockFrameDev } { invalid_ack(false) }
+}
+test "native13 wrong renewal server cannot extend the previous binding" {
+    provide { MockFrameDev } { invalid_ack(true) }
+}

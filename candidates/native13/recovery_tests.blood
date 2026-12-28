@@ -1,0 +1,97 @@
+// Host-only fault injection after lease_tests.blood and wire_tests.blood.
+priv fn recovery_offer(mut c: blood_net.NetStack, mut server: blood_net.DhcpServer,
+                       mut arp: blood_net.ArpTable) -> u32 needs { blood_net.FrameDev, MockCtrl } {
+    let frame: [u8;1536]=[0;1536]
+    let n=lease_reply(mut server,mut arp,blood_net.DHCP_MSG_DISCOVER,60,mut frame)
+    assert MockCtrl.push_rx(frame,n)
+    let _=c.poll()
+    blood_net.read_u32_be(frame,46) // OFFER echoes the DISCOVER xid
+}
+
+test "native13 recovery lost initial REQUEST restarts discovery at 6000ms" {
+    provide { MockFrameDev } {
+        let c=blood_net.NetStack.new(CLI1_MAC,blood_net.Ipv4Addr.ZERO,0)
+        let server=blood_net.DhcpServer.new(SRV_IP)
+        let arp=blood_net.ArpTable.new()
+        let frame: [u8;1536]=[0;1536]
+        c.enable_dhcp_client()
+        let _=c.poll()
+        let xid=recovery_offer(mut c,mut server,mut arp)
+        for attempt in 0..4 {
+            assert wire_request(mut frame,blood_net.Ipv4Addr.ZERO,blood_net.Ipv4Addr.BROADCAST,blood_net.MacAddr.BROADCAST)==xid
+            MockCtrl.advance_ms(1499)
+            let _=c.poll()
+            assert !c.has_ip() && MockCtrl.tx_count()==0
+            MockCtrl.advance_ms(1)
+            let _=c.poll()
+        }
+        let fresh=recovery_offer(mut c,mut server,mut arp)
+        assert fresh!=xid
+        assert wire_request(mut frame,blood_net.Ipv4Addr.ZERO,blood_net.Ipv4Addr.BROADCAST,blood_net.MacAddr.BROADCAST)==fresh
+    }
+}
+
+priv fn renewal_ack(mut c: blood_net.NetStack, ip: blood_net.Ipv4Addr, mac: blood_net.MacAddr,
+                    mut frame: [u8]) -> u32 needs { blood_net.FrameDev, MockCtrl } {
+    let server=blood_net.DhcpServer.new(SRV_IP)
+    let arp=blood_net.ArpTable.new()
+    c.enable_dhcp_client()
+    let _=c.poll()
+    let _=recovery_offer(mut c,mut server,mut arp)
+    let ack=lease_reply(mut server,mut arp,blood_net.DHCP_MSG_REQUEST,60,mut frame)
+    assert MockCtrl.push_rx(frame,ack)
+    let _=c.poll()
+    assert c.ip_addr()==CLI1_IP && MockCtrl.pop_tx(mut frame)==42
+    MockCtrl.advance_ms(30000)
+    let _=c.poll()
+    // The responder supplies siaddr and option 54; rewrap lease_reply's broadcast as unicast.
+    let responder=blood_net.DhcpServer.new(ip)
+    let n=lease_reply(mut responder,mut arp,blood_net.DHCP_MSG_REQUEST,60,mut frame)
+    blood_net.write_udp_packet(mut frame,CLI1_MAC,mac,ip,CLI1_IP,10,67,68,(n-42).to_u16())
+}
+
+test "native13 recovery delayed renewal ACK cannot extend expiry" {
+    provide { MockFrameDev } {
+        let c=blood_net.NetStack.new(CLI1_MAC,blood_net.Ipv4Addr.ZERO,0)
+        let frame: [u8;1536]=[0;1536]
+        let n=renewal_ack(mut c,SRV_IP,SRV_MAC,mut frame)
+        let sent=blood_net.FrameDev.now_ms()
+        MockCtrl.advance_ms(700)
+        assert MockCtrl.push_rx(frame,n)
+        let _=c.poll()
+        assert MockCtrl.pop_tx(mut frame)==42
+        MockCtrl.set_now_ms(sent+59999)
+        let _=c.poll()
+        assert c.ip_addr()==CLI1_IP
+        let _=wire_request(mut frame,CLI1_IP,blood_net.Ipv4Addr.BROADCAST,blood_net.MacAddr.BROADCAST)
+        MockCtrl.advance_ms(1)
+        let _=c.poll()
+        assert !c.has_ip() && c.dhcp_client.state==blood_net.DHCPC_DISCOVERING
+    }
+}
+
+test "native13 recovery alternate server takes over at T2, not before" {
+    provide { MockFrameDev } {
+        let c=blood_net.NetStack.new(CLI1_MAC,blood_net.Ipv4Addr.ZERO,0)
+        let ack: [u8;1536]=[0;1536]
+        let frame: [u8;1536]=[0;1536]
+        let start=blood_net.FrameDev.now_ms()
+        let n=renewal_ack(mut c,CLI2_IP,CLI2_MAC,mut ack)
+        let xid=blood_net.read_u32_be(ack,46)
+        MockCtrl.set_now_ms(start+52499)
+        let _=c.poll()
+        assert wire_request(mut frame,CLI1_IP,SRV_IP,SRV_MAC)==xid
+        assert MockCtrl.push_rx(ack,n)
+        let _=c.poll()
+        assert MockCtrl.tx_count()==0 && c.ip_addr()==CLI1_IP
+        MockCtrl.advance_ms(1)
+        let _=c.poll()
+        assert wire_request(mut frame,CLI1_IP,blood_net.Ipv4Addr.BROADCAST,blood_net.MacAddr.BROADCAST)==xid
+        assert MockCtrl.push_rx(ack,n)
+        let _=c.poll()
+        assert MockCtrl.pop_tx(mut frame)==42 && c.ip_addr()==CLI1_IP
+        MockCtrl.advance_ms(30000)
+        let _=c.poll()
+        let _=wire_request(mut frame,CLI1_IP,CLI2_IP,CLI2_MAC)
+    }
+}
